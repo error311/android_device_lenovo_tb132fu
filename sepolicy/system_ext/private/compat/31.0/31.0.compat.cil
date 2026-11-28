@@ -1,0 +1,3 @@
+; Preserve the fitted vendor31 direct generic-sysfs clients only on the
+; standard runtime-PM leaves newly given a precise label. No vendor bytes change.
+(typeattributeset sysfs_31_0 (sysfs_tb132fu_runtime_pm))

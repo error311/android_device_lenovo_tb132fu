@@ -1,3 +1,4 @@
-# RecoverySystemService owns the cacheless uncrypt handoff under metadata.
+# RecoverySystemService writes the package pathname consumed by uncrypt and
+# removes stale handoff files after boot. The directory is created by init.
 allow system_server ota_metadata_file:dir rw_dir_perms;
 allow system_server ota_metadata_file:file create_file_perms;

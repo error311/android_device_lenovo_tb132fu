@@ -1,0 +1,37 @@
+type purepixel_archd, domain, coredomain;
+type purepixel_archd_exec, exec_type, file_type, system_file_type;
+type purepixel_arch_request_exec, exec_type, file_type, system_file_type;
+type purepixel_arch_service, service_manager_type;
+type purepixel_arch_firmware_file, file_type;
+type purepixel_archd_data_file, file_type, data_file_type, core_data_file_type;
+type purepixel_arch_download_file, file_type, data_file_type, core_data_file_type, mlstrustedobject;
+type purepixel_archd_tmpfs, file_type;
+
+init_daemon_domain(purepixel_archd)
+tmpfs_domain(purepixel_archd)
+allow purepixel_archd purepixel_archd_tmpfs:file { create open };
+binder_use(purepixel_archd)
+add_service(purepixel_archd, purepixel_arch_service)
+binder_call(purepixel_archd, system_server)
+allow purepixel_archd permission_service:service_manager find;
+allow purepixel_archd purepixel_arch_request_exec:file { rx_file_perms execute_no_trans };
+
+# Fixed portable-SD discovery and file transactions. No mount or block-device API.
+allow purepixel_archd proc_mounts:file r_file_perms;
+allow purepixel_archd mnt_media_rw_file:dir r_dir_perms;
+allow purepixel_archd sdcard_type:dir create_dir_perms;
+allow purepixel_archd sdcard_type:file create_file_perms;
+allow purepixel_archd sysfs_type:dir search;
+allow purepixel_archd sysfs:lnk_file r_file_perms;
+allow purepixel_archd sysfs_kernel_notes:file r_file_perms;
+allow purepixel_archd sysfs_btf:file r_file_perms;
+allow purepixel_archd purepixel_arch_firmware_file:dir r_dir_perms;
+allow purepixel_archd purepixel_arch_firmware_file:file r_file_perms;
+allow purepixel_archd fsck_exec:file { rx_file_perms execute_no_trans };
+allow purepixel_archd system_data_file:dir search;
+allow purepixel_archd purepixel_archd_data_file:dir create_dir_perms;
+allow purepixel_archd purepixel_archd_data_file:file create_file_perms;
+type_transition purepixel_archd purepixel_archd_data_file:dir purepixel_arch_download_file "downloads";
+allow purepixel_archd purepixel_arch_download_file:dir create_dir_perms;
+allow purepixel_archd purepixel_arch_download_file:file create_file_perms;
+get_prop(purepixel_archd, build_prop)

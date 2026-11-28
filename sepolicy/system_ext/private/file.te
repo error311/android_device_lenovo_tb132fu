@@ -1,3 +1,7 @@
 type proc_gesture_control, fs_type, proc_type;
 type sysfs_goodix_pen, fs_type, sysfs_type;
 type sysfs_tb132fu_charge_limit, fs_type, sysfs_type;
+type tb132fu_612_radio_module, system_file_type, file_type;
+
+# Private regular-file snapshots in fresh /dev tmpfs; not hardware nodes.
+type tb132fu_vcodec_snapshot_file, dev_type;

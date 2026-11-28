@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "model": "TB132FU",
+  "kernel_image_sha256": "628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af",
+  "root_uuid": "55096d50-3186-4710-93e2-cbf86146526f",
+  "latest": "preview-20261127.1",
+  "images": [
+    {
+      "build_id": "preview-20261127.1",
+      "filename": "ArchLinuxARM-TB132FU-preview-20261127.1.ext4.zst",
+      "compressed_bytes": 1255853719,
+      "compressed_sha256": "39639cbaa46e81a8d2c08e2dee92e67b2835961a17e03928f484c6a1c1ed62a8",
+      "image_bytes": 17179869184,
+      "image_sha256": "c7e58990ec19dc5eb10354ae7c84213e33ada5cfe4b43570ecd1c1b13e755bcf",
+      "image_profile": "clean-first-user-gnome",
+      "minimum_app_version": 2
+    }
+  ]
+}

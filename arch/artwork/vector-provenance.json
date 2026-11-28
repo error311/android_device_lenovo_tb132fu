@@ -1,0 +1,14 @@
+[
+  {
+    "url": "https://archlinux.org/static/logos/archlinux-logo-dark-scalable.svg",
+    "sha256": "a7f37c9c87f0e0e37454b47ec1221b61416aa9e319cc46a1f0b5b70c4a1dcb6e",
+    "paths": 14,
+    "transform": "Exact SVG affine geometry flattened into Android VectorDrawable; TM paths retained."
+  },
+  {
+    "url": "https://archlinux.org/static/logos/archlinux-logo-light-scalable.svg",
+    "sha256": "5cebf98715f6da2e76b62e9b374c39da00bf01a3809fe666d5bb1793d60ccfe3",
+    "paths": 14,
+    "transform": "Exact SVG affine geometry flattened into Android VectorDrawable; TM paths retained."
+  }
+]

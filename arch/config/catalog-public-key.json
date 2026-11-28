@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "purpose": "Pure Pixel Arch catalog authentication",
+  "signature_algorithm": "RSA PKCS1 SHA256",
+  "signed_prefix_hex": "50757265506978656c41726368436174616c6f67563100",
+  "platform_certificate_sha256": "1faefb521e893be75470e32f92dcbb1fb10110dee16da761fcdee585a45cff67",
+  "spki_sha256": "543628a2ca022151af65f1cfe540d4f5a2dc93c112ac7f8688d9693d08c23c7e",
+  "private_key_material_included": false
+}

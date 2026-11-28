@@ -1,0 +1,16 @@
+# Preserve crash evidence before retiring Lenovo's pending replay archive.
+# No periodic work, vendor AEE watchdog or automatic device reset is enabled.
+on post-fs-data
+    mkdir /data/misc/tb132fu-crash 0700 root root
+    restorecon_recursive /data/misc/tb132fu-crash
+
+# Start after vendor's post-fs AEE starts have been retired. No boot-stage wait
+# or synchronous I/O holds up Android; the helper checks these owners again.
+on property:sys.boot_completed=1 && property:ro.purepixel.harden.aee=1 && property:init.svc.aee_aedv=stopped && property:init.svc.aee_aedv64=stopped
+    start tb132fu-crash-archive
+
+service tb132fu-crash-archive /system_ext/bin/tb132fu-crash-archive --consume
+    disabled
+    oneshot
+    user root
+    group root

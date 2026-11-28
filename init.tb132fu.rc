@@ -1,10 +1,9 @@
 # Copyright (C) 2026
 # SPDX-License-Identifier: Apache-2.0
 
-# TB132FU normally remains in its bootloader-owned static charging screen, but
-# retain Android's standard charger service as a safe fallback for low-battery
-# and alternate cable paths. It can automatically continue normal boot only
-# once the configured minimum battery level is available.
+# Lenovo draws the initial charging icon before Linux starts. The AOSP charger
+# then owns the charging animation and screen blanking. A held Power button
+# boots Android only once the configured minimum battery level is available.
 service charger /system/bin/charger
     class charger
     user system
@@ -14,11 +13,25 @@ service charger /system/bin/charger
 # Lenovo's Android 14 audio service publishes the standard Bluetooth Audio
 # provider and MediaTek's private provider in one process, but its bridge opens
 # only the private session registry. Android 17 starts the standard session, so
-# that bridge never becomes ready. Select the matching open bridge during
-# post-fs, before the vendor HAL class starts. These read-only bind mounts leave
-# vendor unchanged; a failed mount safely falls back to Lenovo's original
-# bridge.
+# that bridge never becomes ready. Select the matching AOSP bridge during
+# post-fs, which is late enough for system init fragments to be active and still
+# precedes the boot action that starts the vendor HAL class. These read-only
+# bind mounts leave vendor unchanged; a failed mount safely falls back to
+# Lenovo's original bridge.
 on post-fs
+    # Lenovo's C2 override restricts the AOSP software AVC encoder to 1620
+    # macroblocks, squeezing a 1080-high CameraX recording to 368 pixels wide.
+    # Restore only its deployed AOSP limits; keep all hardware codec entries.
+    mount none /system_ext/overlay/tb132fu-media/media_codecs_c2.xml /vendor/etc/media_codecs_c2.xml bind ro
+
+    # Generated from the retained Lenovo configuration using the reviewed
+    # speaker profile. Select it before audio services start; vendor stays
+    # byte-preserved. Both 32-bit and 64-bit effect consumers use these paths.
+    mount none /system_ext/overlay/tb132fu-audio/audio_effects.xml /vendor/etc/audio_effects.xml bind ro
+    mount none /system_ext/overlay/tb132fu-audio/dax-default.xml /vendor/etc/dolby/dax-default.xml bind ro
+    mount none /system_ext/overlay/tb132fu-audio/audio_device.xml /vendor/etc/audio_device.xml bind ro
+    mount none /system_ext/overlay/tb132fu-audio/default_volume_tables.xml /vendor/etc/default_volume_tables.xml bind ro
+
     # Audio policy gives DisplayPort its own PCM16 stereo stream. Keep Lenovo's
     # two-channel transport, but select a narrow wrapper that repeats each
     # complete HDMI stereo frame at the final HAL boundary and scales the
@@ -26,8 +39,9 @@ on post-fs
     # only the exact read-only audited PCM16 Lenovo delegate and passes every
     # non-HDMI path through unchanged. Android's vendor linker namespace cannot
     # load a /system/lib delegate even by file descriptor, so expose the
-    # dedicated one-file system directory through vendor's otherwise unused
-    # lost+found directory first. Both are read-only bind mounts; the retained
+    # dedicated system directory through vendor's otherwise unused lost+found
+    # directory first. It also holds the separately checked HEVC CPU-parser shim.
+    # Both are read-only bind mounts; the retained
     # vendor filesystem is never written. Any unknown HDMI contract fails
     # closed. Source locking, offline image qualification, and the runtime gate
     # prove both files, the namespace alias, and the wrapper bind before flash.
@@ -37,9 +51,43 @@ on post-fs
     mount none /system/lib/hw/audio.bluetooth.purepixel.so /vendor/lib/hw/audio.bluetooth.default.so bind ro
     mount none /system/lib64/hw/audio.bluetooth.purepixel.so /vendor/lib64/hw/audio.bluetooth.default.so bind ro
 
+# Only the native 6.12 boot marker selects its cooler-name compatibility map.
+# Kernel #52 retains the original vendor library. This read-only mount precedes
+# HAL startup; sensing, watcher callbacks, thresholds and native thermal limits
+# are unchanged. Cooler values still come from the real kernel cur_state files.
+on post-fs && property:ro.boot.tb132fu_r=*
+    mount none /system_ext/lib64/tb132fu-thermal/android.hardware.thermal@2.0-impl.so /vendor/lib64/hw/android.hardware.thermal@2.0-impl.so bind ro
+
+# Only the exact fitted original library can select this read-only compatibility
+# view. This follows the audio namespace alias above and precedes class main.
+# No service/domain/credentials or Lenovo vendor filesystem bytes are changed.
+on post-fs && property:ro.boot.tb132fu_r=*
+    setprop sys.tb132fu.vcodec_source /vendor/lib/libvcodecdrv.so
+    mkdir /dev/tb132fu-vcodec 0700 root root
+    copy /vendor/lib/libvcodecdrv.so /dev/tb132fu-vcodec/target-before
+    chmod 0400 /dev/tb132fu-vcodec/target-before
+    copy /system_ext/lib/tb132fu-vcodec/libvcodecdrv.sei-compat.so /dev/tb132fu-vcodec/source
+    chmod 0400 /dev/tb132fu-vcodec/source
+    copy /system/lib/tb132fu-audio-delegate/libtb132fu_hevc_sei_compat.so /dev/tb132fu-vcodec/shim
+    chmod 0400 /dev/tb132fu-vcodec/shim
+    copy /vendor/lost+found/libtb132fu_hevc_sei_compat.so /dev/tb132fu-vcodec/alias
+    chmod 0400 /dev/tb132fu-vcodec/alias
+    exec_start tb132fu-vcodec-select
+    mount none ${sys.tb132fu.vcodec_source:-/vendor/lib/libvcodecdrv.so} /vendor/lib/libvcodecdrv.so bind ro
+    copy /vendor/lib/libvcodecdrv.so /dev/tb132fu-vcodec/target-after
+    chmod 0400 /dev/tb132fu-vcodec/target-after
+    exec_start tb132fu-vcodec-verify
+    rm /dev/tb132fu-vcodec/target-before
+    rm /dev/tb132fu-vcodec/target-after
+    rm /dev/tb132fu-vcodec/source
+    rm /dev/tb132fu-vcodec/shim
+    rm /dev/tb132fu-vcodec/alias
+    rmdir /dev/tb132fu-vcodec
+
 # Keep Pure Pixel OTA payloads outside GmsCore's /data/ota_package directory.
-# encryption=Require prevents downloads before credential-encrypted storage is
-# available.
+# The cache group is granted by ACCESS_CACHE_FILESYSTEM to the platform-signed
+# updater, while encryption=Require prevents downloads before credential
+# encrypted storage is available.
 on post-fs-data
     mkdir /data/purepixel_updates 0770 system cache encryption=Require
     restorecon_recursive /data/purepixel_updates
@@ -47,8 +95,10 @@ on post-fs-data
     # that remains mountable before userdata keys are available.
     mkdir /metadata/ota/purepixel 0770 system cache
     restorecon_recursive /metadata/ota/purepixel
-    # Recovery mounts metadata at /cache. Create its legacy block-updater
-    # workspace here before an OTA is attempted.
+    # Lenovo recovery still uses the legacy non-A/B block updater, whose
+    # resumable workspace is fixed at /cache/recovery. Recovery mounts the
+    # metadata filesystem at /cache, so create the same inode here with the
+    # standard cache recovery ownership and label before any OTA is attempted.
     mkdir /metadata/recovery 0770 system cache
     restorecon_recursive /metadata/recovery
 
@@ -61,8 +111,9 @@ on property:persist.sys.tb132fu.dt2w=1
 on property:persist.sys.tb132fu.dt2w=0
     write /proc/gesture_control 0
 
-# Persist the Battery Health setting while the charger driver owns enforcement
-# and its 3% resume hysteresis. Init replays the property after every reboot.
+# Persist the native Battery Health setting in Android while the charger
+# driver owns enforcement and its 3% resume hysteresis. Replaying the property
+# after /data is mounted also restores the selection after every reboot.
 on property:persist.sys.tb132fu.charge_limit=80
     write /sys/devices/platform/charger/charge_limit 80
 
@@ -77,10 +128,11 @@ on property:persist.sys.tb132fu.charge_limit=0
 on property:sys.boot_completed=1
     write /sys/devices/platform/goodix_ts.0/support_pen 1
 
-# These controls permit reversible userdebug qualification of narrowly
-# selected legacy vendor services without modifying the retained vendor image.
-# They are gated by ro.debuggable so a test property cannot alter a later user
-# build.
+# Pure Pixel keeps Lenovo's qualified vendor image byte-for-byte intact. These
+# controls let a userdebug build test whether narrowly selected legacy vendor
+# services can be absent without rebuilding or weakening that vendor image.
+# Persistent test selections are deliberately gated by ro.debuggable so an
+# old userdebug property can never alter a later signed user build.
 on property:ro.debuggable=1 && property:persist.sys.purepixel.harden.getgameserver=1
     stop getgameserver
 
@@ -97,8 +149,10 @@ on property:ro.debuggable=1 && property:persist.sys.purepixel.harden.aee=1
 on property:ro.debuggable=1 && property:persist.sys.purepixel.harden.vndservicemanager=1
     stop vndservicemanager
 
-# Release builds use immutable early-boot selections after the matching
-# userdebug candidate has passed physical qualification.
+# Release candidates use immutable early-boot selections. A service stopped
+# during early-init is marked disabled before its class starts, avoiding even
+# temporary exposure. All flags remain false until the matching userdebug
+# candidate has passed physical qualification.
 on early-init && property:ro.purepixel.harden.getgameserver=1
     stop getgameserver
 
@@ -112,8 +166,11 @@ on early-init && property:ro.purepixel.harden.aee=1
     stop aee_aedv
     stop aee_aedv64
 
-# Lenovo vendor init explicitly starts both AEE daemons during post-fs. Catch
-# that late start and any subsequent explicit restart without changing vendor.
+# Lenovo's vendor init explicitly starts both AEE daemons during post-fs, which
+# can override an earlier disabled state. Close that late-start race without
+# changing the immutable vendor image, and catch any later explicit restart as
+# well. Each service is guarded independently so the action is idempotent even
+# when both running properties change in the same init cycle.
 on property:init.svc.aee_aedv=running && property:ro.purepixel.harden.aee=1
     stop aee_aedv
 
@@ -122,3 +179,24 @@ on property:init.svc.aee_aedv64=running && property:ro.purepixel.harden.aee=1
 
 on early-init && property:ro.purepixel.harden.vndservicemanager=1
     stop vndservicemanager
+
+# Init owns vendor reads; each helper receives private, read-only snapshots.
+service tb132fu-vcodec-select /system_ext/bin/tb132fu-vcodec-prepare --select
+    disabled
+    oneshot
+    user root
+    group root
+    file /dev/tb132fu-vcodec/target-before r
+    file /dev/tb132fu-vcodec/source r
+    file /dev/tb132fu-vcodec/shim r
+    file /dev/tb132fu-vcodec/alias r
+
+service tb132fu-vcodec-verify /system_ext/bin/tb132fu-vcodec-prepare --verify
+    disabled
+    oneshot
+    user root
+    group root
+    file /dev/tb132fu-vcodec/target-after r
+    file /dev/tb132fu-vcodec/source r
+    file /dev/tb132fu-vcodec/shim r
+    file /dev/tb132fu-vcodec/alias r

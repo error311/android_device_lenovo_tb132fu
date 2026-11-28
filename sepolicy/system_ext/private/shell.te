@@ -1,0 +1,7 @@
+# The host qualification harness may select a candidate only on userdebug/eng.
+# A signed user build has no shell permission to change these properties, and
+# init additionally ignores every persistent test selection when ro.debuggable
+# is false.
+userdebug_or_eng(`
+    set_prop(shell, purepixel_vendor_hardening_prop)
+')

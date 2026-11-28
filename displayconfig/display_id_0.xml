@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<displayConfiguration>
+    <name>TB132FU built-in OLED</name>
+    <!-- Factory nominal nits, with Android's 1..255 normalization. These are
+         estimates from Lenovo's overlay, not new panel measurements. -->
+    <screenBrightnessMap>
+        <point><value>0.0</value><nits>0.0</nits></point>
+        <point><value>0.122047246</value><nits>40.0</nits></point>
+        <point><value>0.19685039</value><nits>100.0</nits></point>
+        <point><value>0.2992126</value><nits>150.0</nits></point>
+        <point><value>0.5984252</value><nits>300.0</nits></point>
+        <point><value>0.8385827</value><nits>420.0</nits></point>
+        <point><value>1.0</value><nits>490.0</nits></point>
+    </screenBrightnessMap>
+    <screenBrightnessDefault>0.6</screenBrightnessDefault>
+    <hdrBrightnessConfig>
+        <brightnessMap>
+            <point><first>0</first><second>1.0</second></point>
+            <point><first>10000</first><second>1.0</second></point>
+        </brightnessMap>
+        <brightnessIncreaseDebounceMillis>500</brightnessIncreaseDebounceMillis>
+        <brightnessDecreaseDebounceMillis>1000</brightnessDecreaseDebounceMillis>
+        <screenBrightnessRampIncrease>0.70472443</screenBrightnessRampIncrease>
+        <screenBrightnessRampDecrease>0.70472443</screenBrightnessRampDecrease>
+        <!-- Keep compact HDR windows at the selected panel brightness. The
+             legacy composer cannot independently dim hardware SDR planes;
+             boosting the whole panel for PiP forces every layer through GPU
+             composition. Large HDR video retains its brightness headroom.
+             This threshold changes brightness boost, not HDR formats/colour. -->
+        <minimumHdrPercentOfScreenForNbm>0.5</minimumHdrPercentOfScreenForNbm>
+        <minimumHdrPercentOfScreenForHbm>0.5</minimumHdrPercentOfScreenForHbm>
+        <allowInLowPowerMode>false</allowInLowPowerMode>
+        <!-- User-adjustable headroom policy; the native modifier still caps
+             physical brightness at the factory mapping's 490-nit endpoint. -->
+        <sdrHdrRatioMap>
+            <point><first>0.0</first><second>4.0</second></point>
+            <point><first>490.0</first><second>4.0</second></point>
+        </sdrHdrRatioMap>
+    </hdrBrightnessConfig>
+</displayConfiguration>

@@ -1,0 +1,7 @@
+# Init alone reads vendor paths and mounts the immutable library view.
+type tb132fu_vcodec_prepare, domain, coredomain;
+type tb132fu_vcodec_prepare_exec, exec_type, file_type, system_file_type;
+init_daemon_domain(tb132fu_vcodec_prepare)
+allow tb132fu_vcodec_prepare tb132fu_vcodec_snapshot_file:dir search;
+allow tb132fu_vcodec_prepare tb132fu_vcodec_snapshot_file:file { read getattr };
+set_prop(tb132fu_vcodec_prepare, tb132fu_vcodec_prop)

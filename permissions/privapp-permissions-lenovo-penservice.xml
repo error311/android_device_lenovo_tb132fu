@@ -14,4 +14,10 @@
         <permission name="android.permission.READ_SEARCH_INDEXABLES" />
         <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     </privapp-permissions>
+    <!-- ZUI global handwriting installs a fullscreen touchable LenovoIME
+         overlay on AOSP. Ordinary pen input, docking and battery services
+         do not require this optional accessibility component. -->
+    <component-override package="com.lenovo.penservice">
+        <component class="com.lenovo.penservice.service.ViewEventService" enabled="false" />
+    </component-override>
 </permissions>

@@ -1,0 +1,163 @@
+#include "support_manifest.h"
+
+#include <json/json.h>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <sstream>
+
+namespace {
+using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+
+Key makeKey() {
+    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> context(
+        EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr), EVP_PKEY_CTX_free);
+    assert(context && EVP_PKEY_keygen_init(context.get()) == 1);
+    assert(EVP_PKEY_CTX_set_rsa_keygen_bits(context.get(), 2048) == 1);
+    EVP_PKEY* key = nullptr;
+    assert(EVP_PKEY_keygen(context.get(), &key) == 1);
+    return Key(key, EVP_PKEY_free);
+}
+
+std::vector<uint8_t> sign(EVP_PKEY* key, const std::string& document, bool support = true) {
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(
+        EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    assert(context && EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr, key) == 1);
+    constexpr char a[] = "PurePixelArchSupportV1";
+    constexpr char b[] = "PurePixelArchCatalogV1";
+    assert(EVP_DigestSignUpdate(context.get(), support ? a : b, support ? sizeof(a) : sizeof(b)) == 1);
+    assert(EVP_DigestSignUpdate(context.get(), document.data(), document.size()) == 1);
+    size_t size = 0;
+    assert(EVP_DigestSignFinal(context.get(), nullptr, &size) == 1);
+    std::vector<uint8_t> signature(size);
+    assert(EVP_DigestSignFinal(context.get(), signature.data(), &size) == 1);
+    signature.resize(size);
+    return signature;
+}
+
+std::string encode(const Json::Value& value) {
+    Json::StreamWriterBuilder writer;
+    writer["indentation"] = "";
+    return Json::writeString(writer, value);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    std::ifstream file(argv[1]);
+    assert(file.good());
+    const std::string bytes((std::istreambuf_iterator<char>(file)), {});
+    Json::CharReaderBuilder reader;
+    Json::Value root;
+    std::string parseError;
+    std::istringstream input(bytes);
+    assert(Json::parseFromStream(reader, input, &root, &parseError));
+    auto key = makeKey();
+    const int length = i2d_PUBKEY(key.get(), nullptr);
+    assert(length > 0);
+    std::vector<uint8_t> publicKey(static_cast<size_t>(length));
+    auto* cursor = publicKey.data();
+    assert(i2d_PUBKEY(key.get(), &cursor) == length);
+    const auto image = root["target"]["kernel_image_sha256"].asString();
+    const auto elf = root["target"]["kernel_elf_build_id"].asString();
+    const auto btf = root["target"]["kernel_btf_sha256"].asString();
+    const auto uuid = root["root_uuid"].asString();
+    archboot::SupportManifest result;
+    std::string error;
+    auto check = [&](const std::string& document, const std::vector<uint8_t>& proof) {
+        return archboot::verifySupportManifest(document, proof, publicKey,
+            image, elf, btf, uuid, 3, &result, &error);
+    };
+    assert(check(bytes, sign(key.get(), bytes)));
+    assert(result.packages.size() == 3 && !result.sources.empty() && !result.changes.empty());
+    assert(result.sources[0].payloads.size() == 3 && result.kernelImage == image);
+    size_t files = 0;
+    for (const auto& package : result.packages) files += package.files.size();
+    assert(files > 150);  // Exercise the complete actual package inventory.
+    unsigned rejected = 0;
+    auto reject = [&](const std::string& text, const std::vector<uint8_t>& proof) {
+        result.id = "unchanged-before-rejection";
+        assert(!check(text, proof));
+        assert(result.id == "unchanged-before-rejection" && !error.empty());
+        ++rejected;
+    };
+    auto malformed = [&](const Json::Value& value) {
+        const auto text = encode(value);
+        reject(text, sign(key.get(), text));
+    };
+    reject(bytes + " ", sign(key.get(), bytes));
+    auto damaged = sign(key.get(), bytes);
+    damaged[0] ^= 1;
+    reject(bytes, damaged);
+    reject(bytes, sign(key.get(), bytes, false));
+    auto wrongKey = makeKey();
+    reject(bytes, sign(wrongKey.get(), bytes));
+    auto value = root;
+    value["target"]["kernel_image_sha256"] = std::string(64, '0');
+    malformed(value);
+    value = root;
+    value["target"]["kernel_btf_sha256"] = std::string(64, '0');
+    malformed(value);
+    value = root;
+    value["target"]["kernel_elf_build_id"] = std::string(40, '0');
+    malformed(value);
+    value = root;
+    value["schema_version"] = true;
+    malformed(value);
+    value = root;
+    value["minimum_app_version"] = 4;
+    malformed(value);
+    value = root;
+    value["workflow"] = "overwrite-current-root";
+    malformed(value);
+    value = root;
+    value["packages"].resize(2);
+    malformed(value);
+    value = root;
+    value["packages"][2]["role"] = "kernel";
+    malformed(value);
+    value = root;
+    value["packages"][0]["bytes"] = 12.0;
+    malformed(value);
+    value = root;
+    value["packages"][0]["filename"] = "../unselected.pkg.tar.zst";
+    malformed(value);
+    value = root;
+    value["packages"][0]["name"] = "unselected-package";
+    malformed(value);
+    const auto first = root["packages"][0]["files"].getMemberNames().front();
+    value = root;
+    value["packages"][0]["files"][first]["mode"] = 04755;
+    malformed(value);
+    value = root;
+    value["packages"][2]["files"]["home/user/personal-file"] = root["packages"][0]["files"][first];
+    malformed(value);
+    value = root;
+    value["packages"][2]["links"]["usr/share/purepixel/invalid"] = "/home/user/personal-file";
+    malformed(value);
+    value = root;
+    value["sources"][0]["payloads"].removeMember("kernel");
+    malformed(value);
+    value = root;
+    value["sources"][0]["package_versions"].removeMember("mesa");
+    malformed(value);
+    value = root;
+    value["sources"].append(root["sources"][0]);
+    malformed(value);
+    value = root;
+    value["unexpected"] = 1;
+    malformed(value);
+    const auto encoded = encode(root);
+    const auto duplicate = "{\"schema_version\":1," + encoded.substr(1);
+    reject(duplicate, sign(key.get(), duplicate));
+    reject(encoded + "{}", sign(key.get(), encoded + "{}"));
+    assert(check(bytes, sign(key.get(), bytes)) && error.empty());
+    std::cout << "Actual three-package ownership manifest accepted; " << rejected
+              << " signature, identity, preservation and schema rejection cases passed\n";
+}

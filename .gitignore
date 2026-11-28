@@ -1,10 +1,5 @@
+# Proprietary Lenovo component supplied from the local extraction only.
 /prebuilt/PenService.apk
-/prebuilt/pen_mono.wav
-/prebuilt/pen_sound.ogg
+
+# Hash-verified binary inputs staged by the mandatory build wrapper.
 /prebuilt-local/
-__pycache__/
-*.jks
-*.keystore
-*.p12
-*.pem
-*.pk8

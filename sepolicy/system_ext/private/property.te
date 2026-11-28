@@ -1,0 +1,11 @@
+# Read-only release selections and userdebug-only persistent test selections
+# share one internal platform property type. Only init consumes the values.
+system_internal_prop(purepixel_vendor_hardening_prop)
+
+# Fixed early-boot decoder selection and observational status; no shell API.
+system_internal_prop(tb132fu_vcodec_prop)
+
+# Exact non-persistent startup completion/request properties. Init alone consumes
+# the camera request; the loader publishes readiness only after its full cohort.
+system_internal_prop(tb132fu_bootstrap_status_prop)
+system_internal_prop(tb132fu_radio_ready_prop)

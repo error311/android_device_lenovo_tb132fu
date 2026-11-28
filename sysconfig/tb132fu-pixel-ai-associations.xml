@@ -3,9 +3,11 @@
     <!--
       Android 17 applies every sysconfig association restriction declared by either package.
       Pixel Launcher's stock rule restricts ASI OSS, so these reciprocal entries are required
-      for the two clients physically observed binding to AstreaGrpcService. ASI OSS still applies
-      its certificate-pinned manifest policy as a second gate; these rules do not bypass it.
+      for the observed Astrea clients. Live Caption also binds from ASI OSS to Google's
+      speech-recognition service in com.google.android.tts. ASI OSS still applies its
+      certificate-pinned manifest policy as a second gate; these rules do not bypass it.
     -->
     <allow-association target="com.google.android.as.oss" allowed="com.google.android.as" />
     <allow-association target="com.google.android.as.oss" allowed="com.google.android.inputmethod.latin" />
+    <allow-association target="com.google.android.as.oss" allowed="com.google.android.tts" />
 </config>

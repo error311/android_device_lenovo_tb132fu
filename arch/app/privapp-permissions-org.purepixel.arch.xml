@@ -1,0 +1,5 @@
+<permissions>
+    <privapp-permissions package="org.purepixel.arch">
+        <permission name="android.permission.REBOOT" />
+    </privapp-permissions>
+</permissions>

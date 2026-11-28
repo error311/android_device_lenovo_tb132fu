@@ -27,6 +27,32 @@
     <integer name="config_screenBrightnessDoze">1</integer>
     <bool name="config_displayBrightnessBucketsInDoze">false</bool>
 
+    <!-- Give visible wired-power feedback whenever the panel would otherwise remain black.
+         PowerManager already leaves a visible, unsuppressed AOD in place instead of waking, and
+         this runtime policy has no effect on Lenovo's powered-off charging path. -->
+    <bool name="config_unplugTurnsOnScreen">true</bool>
+
+    <!-- Use the compositor's normal ColorLayer alpha fade on the retained
+         Mali display stack. The screenshot-based warm/cool effect performs
+         EGL buffer dequeues on the display-power handler; a stalled release
+         there can block subsequent sleep/wake requests. The alpha fade keeps
+         animation drawing out of that producer queue. -->
+    <bool name="config_animateScreenLights">true</bool>
+
+    <!-- The Pixel GMS framework overlay advertises Google's CV replacement and
+         Even Dimmer pipeline. CV intentionally blocks Android's native Night
+         Light page, while Even Dimmer disables the legacy Extra Dim control
+         and requires display-device calibration that the TB132FU does not
+         provide. Keep both unsupported replacements false and use the complete
+         native controls instead. The retained MediaTek hardware composer
+         applies non-identity global color matrices through its DRM
+         color-correction path. Advertise that acceleration so Android exposes
+         Night Light and Extra Dim; both remain subject to physical display
+         qualification. -->
+    <bool name="config_cv_available">false</bool>
+    <bool name="config_evenDimmerEnabled">false</bool>
+    <bool name="config_setColorTransformAccelerated">true</bool>
+
     <!-- Restore the factory TB132FU/LGSI display calibration that was supplied
          by the stock product overlay. The retained MediaTek vendor overlay
          advertises automatic brightness, but the native AOSP product no longer

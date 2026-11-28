@@ -1,0 +1,59 @@
+aidl_interface {
+    name: "purepixel.arch.control",
+    unstable: true,
+    srcs: ["app/aidl/org/purepixel/arch/control/*.aidl"],
+    local_include_dir: "app/aidl",
+    backend: {
+        java: { enabled: true },
+        cpp: { enabled: true },
+        ndk: { enabled: false },
+    },
+}
+
+prebuilt_etc {
+    name: "tb132fu-arch-provisioning",
+    system_ext_specific: true,
+    src: "config/provisioning.json",
+    filename: "provisioning.json",
+    sub_dir: "purepixel-arch",
+}
+
+cc_binary {
+    name: "tb132fu-arch-request",
+    system_ext_specific: true,
+    compile_multilib: "64",
+    // The staging producer copies the one maintained native/boot-request.c here.
+    srcs: ["generated/boot-request.c"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_binary {
+    name: "tb132fu-archd",
+    system_ext_specific: true,
+    compile_multilib: "64",
+    srcs: ["native/archd.cpp", "native/boot_core.cpp", "native/catalog.cpp", "native/support_manifest.cpp", "native/support_request.cpp", "native/image_filesystem.cpp", "native/image_support.cpp", "native/process.cpp", "native/firmware_snapshot.cpp", "native/package_stream.cpp", "native/installation_store.cpp"],
+    local_include_dirs: ["generated", "native"],
+    include_dirs: ["external/e2fsprogs/lib"],
+    shared_libs: ["libbase", "libbinder", "libcrypto", "libext2fs", "libext2_misc", "libjsoncpp", "liblog", "libutils", "purepixel.arch.control-cpp"],
+    static_libs: ["libzstd"],
+    required: ["e2fsck", "resize2fs"],
+    init_rc: ["native/tb132fu-archd.rc"],
+    cpp_std: "c++17",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+android_app {
+    name: "PurePixelArch",
+    system_ext_specific: true,
+    privileged: true,
+    platform_apis: true,
+    certificate: "platform",
+    manifest: "app/AndroidManifest.xml",
+    srcs: ["app/src/**/*.java"],
+    resource_dirs: ["app/res"],
+    asset_dirs: ["generated/catalog-assets"],
+    static_libs: ["purepixel.arch.control-java"],
+    privapp_allowlist: "app/privapp-permissions-org.purepixel.arch.xml",
+    optimize: { enabled: false },
+    required: ["tb132fu-archd", "tb132fu-arch-request", "tb132fu-arch-provisioning"],
+}

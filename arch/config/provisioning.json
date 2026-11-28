@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "model": "TB132FU",
+  "firmware_source_directory": "/vendor/firmware",
+  "firmware_max_file_bytes": 16777216,
+  "firmware_basenames": [
+    "BT_FW.cfg",
+    "WIFI_RAM_CODE_soc3_0_1a_1.bin",
+    "conninfra.cfg",
+    "soc3_0_patch_wmmcu_1a_1_hdr.bin",
+    "soc3_0_ram_bt_1_1_hdr.bin",
+    "soc3_0_ram_bt_1a_1_hdr.bin",
+    "soc3_0_ram_mcu_1_1_hdr.bin",
+    "soc3_0_ram_mcu_1a_1_hdr.bin",
+    "soc3_0_ram_mcu_e1_hdr.bin",
+    "soc3_0_ram_wifi_1a_1_hdr.bin",
+    "soc3_0_ram_wmmcu_1a_1_hdr.bin",
+    "spk1-cs35l43-dsp1-spk-prot.bin",
+    "spk1-cs35l43-dsp1-spk-prot.wmfw",
+    "spk2-cs35l43-dsp1-spk-prot.bin",
+    "spk2-cs35l43-dsp1-spk-prot.wmfw",
+    "spk3-cs35l43-dsp1-spk-prot.bin",
+    "spk3-cs35l43-dsp1-spk-prot.wmfw",
+    "spk4-cs35l43-dsp1-spk-prot.bin",
+    "spk4-cs35l43-dsp1-spk-prot.wmfw",
+    "valhall-1691526.wa",
+    "wifi.cfg"
+  ],
+  "wifi": {
+    "source": "/mnt/vendor/nvdata/APCFG/APRDEB/WIFI",
+    "target": "/var/lib/tb132fu/board-calibration/WIFI",
+    "sizes": [
+      6144,
+      6146
+    ]
+  },
+  "bluetooth": {
+    "source": "/mnt/vendor/nvdata/APCFG/APRDEB/BT_Addr",
+    "record_sizes": [
+      440
+    ],
+    "address_offset": 0,
+    "address_bytes": 6,
+    "target": "/etc/modprobe.d/tb132fu-native-bluetooth.conf",
+    "module": "bt_drv_6893",
+    "parameter": "native_bdaddr"
+  },
+  "public_image_must_not_contain_device_records": true,
+  "firmware_cohorts": [
+    {
+      "id": "tb132fu-d99a-a47-01",
+      "files": {
+        "BT_FW.cfg": {
+          "bytes": 443,
+          "sha256": "7696bb23a111a4632acdcf700ff9160d8eeaac8b07239719df968c2a8bf966b7"
+        },
+        "WIFI_RAM_CODE_soc3_0_1a_1.bin": {
+          "bytes": 960696,
+          "sha256": "e42e08faab8d937b7602074734f87520abba4d2c2f3d249cc737e622072e9d8a"
+        },
+        "conninfra.cfg": {
+          "bytes": 17,
+          "sha256": "091dc20ecf0d7259140a8b07baec5ae672eb74df0d18370320665ff82822ef99"
+        },
+        "soc3_0_patch_wmmcu_1a_1_hdr.bin": {
+          "bytes": 5726,
+          "sha256": "49a8586863a73fb3a85a395bb0a319e9b5ee969e310d840ede10353cc95e6e93"
+        },
+        "soc3_0_ram_bt_1_1_hdr.bin": {
+          "bytes": 671168,
+          "sha256": "00bb4cfc7b375e2e76ea3202f5f8a7d2ac95e9e376881c4c762c58a2a3633337"
+        },
+        "soc3_0_ram_bt_1a_1_hdr.bin": {
+          "bytes": 671372,
+          "sha256": "c7c0623f1131894d2a9cd491dff3eacc46df9a3b1afac2258123b9eab15856f8"
+        },
+        "soc3_0_ram_mcu_1_1_hdr.bin": {
+          "bytes": 166800,
+          "sha256": "2eed9759813cf77f23a2875dbead854b41023d43cdc9be35220916b59115e3b7"
+        },
+        "soc3_0_ram_mcu_1a_1_hdr.bin": {
+          "bytes": 165520,
+          "sha256": "3ae650f1f2d1bd0e92616c5ff42d72df954e4f87d273cae01bde45bcd7d1100a"
+        },
+        "soc3_0_ram_mcu_e1_hdr.bin": {
+          "bytes": 165376,
+          "sha256": "b660a6f5ba4937c4e7561edc09a98907bc15b86b93c369a55d9f2df4a376ba5c"
+        },
+        "soc3_0_ram_wifi_1a_1_hdr.bin": {
+          "bytes": 296916,
+          "sha256": "097fd4a76b80ed9bd67d90033b90be8b074534863a36b98b8f861dcc761c517d"
+        },
+        "soc3_0_ram_wmmcu_1a_1_hdr.bin": {
+          "bytes": 49868,
+          "sha256": "e914cdcdb67080e4b752953a024ddf384d083b0eb41d84b9a30a412980ebf67b"
+        },
+        "spk1-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14052,
+          "sha256": "7cc1e4afa739891ed784fc08b7f6ee1e231fd1663ccf4f55a511d5465eff262c"
+        },
+        "spk1-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk2-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14060,
+          "sha256": "bad5c33cde2795e4e438bedac0488b259b2a55d78cdc028334975e55f303cc68"
+        },
+        "spk2-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk3-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14056,
+          "sha256": "823b32e37f4abffc7bb05d4ff84b3295e373f6fa38ac28246cc8b1d4fd802485"
+        },
+        "spk3-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk4-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14068,
+          "sha256": "f288e80e7289c2fbf551332653bc9cb22de6020c9af34a77d10118dcd3c741dd"
+        },
+        "spk4-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "valhall-1691526.wa": {
+          "bytes": 440,
+          "sha256": "1a52a7f3c7c8b15e13e226d0956091621a83baafd80a3f93debb8271110e5951"
+        },
+        "wifi.cfg": {
+          "bytes": 51,
+          "sha256": "86ed58611dd6c7a2277844db8380ed8a5e04a8bc81182ec255f4dc53c0f408f1"
+        }
+      }
+    },
+    {
+      "id": "tb132fu-row-s340159-250710",
+      "files": {
+        "BT_FW.cfg": {
+          "bytes": 443,
+          "sha256": "7696bb23a111a4632acdcf700ff9160d8eeaac8b07239719df968c2a8bf966b7"
+        },
+        "WIFI_RAM_CODE_soc3_0_1a_1.bin": {
+          "bytes": 974104,
+          "sha256": "f5667532a81f12ea8e584b12a3ca9e076e3c7a40d9bceaa432a15fdc3a946db3"
+        },
+        "conninfra.cfg": {
+          "bytes": 17,
+          "sha256": "091dc20ecf0d7259140a8b07baec5ae672eb74df0d18370320665ff82822ef99"
+        },
+        "soc3_0_patch_wmmcu_1a_1_hdr.bin": {
+          "bytes": 5726,
+          "sha256": "e92fbc179349490fa72933aa46fc2b5e5394de63b8168b12ab0e4bf0894f1243"
+        },
+        "soc3_0_ram_bt_1_1_hdr.bin": {
+          "bytes": 671168,
+          "sha256": "00bb4cfc7b375e2e76ea3202f5f8a7d2ac95e9e376881c4c762c58a2a3633337"
+        },
+        "soc3_0_ram_bt_1a_1_hdr.bin": {
+          "bytes": 673276,
+          "sha256": "a5eadd343b5c4b05749d1096630f8e2a0a67b4611dec2c182055c7569d7c317c"
+        },
+        "soc3_0_ram_mcu_1_1_hdr.bin": {
+          "bytes": 166800,
+          "sha256": "2eed9759813cf77f23a2875dbead854b41023d43cdc9be35220916b59115e3b7"
+        },
+        "soc3_0_ram_mcu_1a_1_hdr.bin": {
+          "bytes": 165376,
+          "sha256": "d1d5aedd1b7e764a025d89f283e7b53c92f9a77eda4bb339802cb00e44c90d17"
+        },
+        "soc3_0_ram_mcu_e1_hdr.bin": {
+          "bytes": 165376,
+          "sha256": "b660a6f5ba4937c4e7561edc09a98907bc15b86b93c369a55d9f2df4a376ba5c"
+        },
+        "soc3_0_ram_wifi_1a_1_hdr.bin": {
+          "bytes": 296916,
+          "sha256": "f5fd4b326327d18cc58b3af413540db0d61f16489ce7e6a800e354372c33ea1c"
+        },
+        "soc3_0_ram_wmmcu_1a_1_hdr.bin": {
+          "bytes": 49868,
+          "sha256": "3dba6149d55fbec909e42593c5c5e71d8fa727bfe4834d60a4e8be682be2407f"
+        },
+        "spk1-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14052,
+          "sha256": "7cc1e4afa739891ed784fc08b7f6ee1e231fd1663ccf4f55a511d5465eff262c"
+        },
+        "spk1-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk2-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14060,
+          "sha256": "bad5c33cde2795e4e438bedac0488b259b2a55d78cdc028334975e55f303cc68"
+        },
+        "spk2-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk3-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14056,
+          "sha256": "823b32e37f4abffc7bb05d4ff84b3295e373f6fa38ac28246cc8b1d4fd802485"
+        },
+        "spk3-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "spk4-cs35l43-dsp1-spk-prot.bin": {
+          "bytes": 14068,
+          "sha256": "f288e80e7289c2fbf551332653bc9cb22de6020c9af34a77d10118dcd3c741dd"
+        },
+        "spk4-cs35l43-dsp1-spk-prot.wmfw": {
+          "bytes": 248232,
+          "sha256": "c50ef7177daca6c44e9827faeb1b8f28d34b6ded2c9f6f6ba499be9ed906db2b"
+        },
+        "valhall-1691526.wa": {
+          "bytes": 440,
+          "sha256": "1a52a7f3c7c8b15e13e226d0956091621a83baafd80a3f93debb8271110e5951"
+        },
+        "wifi.cfg": {
+          "bytes": 51,
+          "sha256": "86ed58611dd6c7a2277844db8380ed8a5e04a8bc81182ec255f4dc53c0f408f1"
+        }
+      }
+    }
+  ]
+}

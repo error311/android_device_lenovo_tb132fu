@@ -1,0 +1,13 @@
+# AOSP's default artwork, frame ranges and timing, with a percentage label.
+# Place the label at the bottom so it remains clear of the battery at either
+# display orientation. The existing renderer formats the health HAL's level.
+animation: 3 2 charger/battery_scale
+fail: charger/battery_fail
+overheat: charger/battery_overheat
+percent_display: c -96 255 255 255 255 charger/tb132fu_percent_font
+frame: 750 0 19
+frame: 750 0 39
+frame: 750 0 59
+frame: 750 0 79
+frame: 750 80 95
+frame: 750 0 100

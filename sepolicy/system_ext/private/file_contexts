@@ -1,5 +1,56 @@
-# Pure Pixel OTA packages and cacheless recovery handoff.
+# Pure Pixel OTA packages. The directory itself is created by init after /data
+# is mounted and credential encryption is available.
 /data/purepixel_updates(/.*)? u:object_r:ota_package_file:s0
+
+# Reuse the fitted dumpstate domain and its existing private crash-log access.
+# No new permission or Lenovo vendor type is declared by the platform.
+/system_ext/bin/tb132fu-crash-archive u:object_r:dumpstate_exec:s0
+/data/misc/tb132fu-crash(/.*)?         u:object_r:anr_data_file:s0
 /metadata/purepixel_ota(/.*)?              u:object_r:ota_metadata_file:s0
 /metadata/ota/purepixel(/.*)?              u:object_r:ota_metadata_file:s0
 /metadata/recovery(/.*)?                   u:object_r:cache_recovery_file:s0
+# Only the boot-marker-gated 6.12 radio cohort may be loaded by init.
+/system_ext/lib/modules/tb132fu-612-v177/[^/]+\.ko u:object_r:tb132fu_612_radio_module:s0
+# Vendor configuration overlays retain the vendor label after the bind mount.
+/system_ext/overlay/tb132fu-audio/[^/]+\.xml u:object_r:vendor_configs_file:s0
+/system_ext/overlay/tb132fu-media/media_codecs_c2\.xml u:object_r:vendor_configs_file:s0
+
+# Same vendor-reader label after the fixed read-only native-cooling bind mount.
+/system_ext/lib64/tb132fu-thermal/android\.hardware\.thermal@2\.0-impl\.so u:object_r:vendor_file:s0
+
+/system_ext/bin/tb132fu-vcodec-prepare u:object_r:tb132fu_vcodec_prepare_exec:s0
+
+# The qualified decoder view retains the original vendor reader label.
+/system_ext/lib/tb132fu-vcodec/libvcodecdrv\.sei-compat\.so u:object_r:vendor_file:s0
+/system/lib/tb132fu-audio-delegate/libtb132fu_hevc_sei_compat\.so u:object_r:vendor_file:s0
+
+# The late task-profile database uses the existing platform reader type.
+/system_ext/etc/task_profiles\.json u:object_r:task_profiles_file:s0
+
+# Device-associated wakeup statistics use the existing suspend-reader type.
+# Numeric bus IDs vary; controller and fitted I2C address remain fixed.
+/sys/devices/platform/11015000\.i2c0/i2c-[0-9]+/[0-9]+-0060/wakeup(/wakeup[0-9]+(/.*)?)? u:object_r:sysfs_wakeup:s0
+/sys/devices/platform/11cb1000\.i2c9/i2c-[0-9]+/[0-9]+-0061/wakeup(/wakeup[0-9]+(/.*)?)? u:object_r:sysfs_wakeup:s0
+/sys/devices/platform/11d03000\.i2c7/i2c-[0-9]+/[0-9]+-0028/wakeup(/wakeup[0-9]+(/.*)?)? u:object_r:sysfs_wakeup:s0
+/sys/devices/platform/11f00000\.i2c5/i2c-[0-9]+/[0-9]+-0034/wakeup(/wakeup[0-9]+(/.*)?)? u:object_r:sysfs_wakeup:s0
+/sys/devices/platform/11f00000\.i2c5/i2c-[0-9]+/[0-9]+-004e/wakeup(/wakeup[0-9]+(/.*)?)? u:object_r:sysfs_wakeup:s0
+/sys/devices/platform/11f00000\.i2c5/i2c-[0-9]+/[0-9]+-004e/power_supply/tcpm-source-psy-[0-9]+-004e/wakeup[0-9]+(/.*)? u:object_r:sysfs_wakeup:s0
+
+# Pure Pixel Arch boot integration.
+/system_ext/bin/tb132fu-archd u:object_r:purepixel_archd_exec:s0
+/system_ext/bin/tb132fu-arch-request u:object_r:purepixel_arch_request_exec:s0
+/mnt/purepixel-arch-firmware(/.*)? u:object_r:purepixel_arch_firmware_file:s0
+/data/misc/purepixel-arch(/.*)? u:object_r:purepixel_archd_data_file:s0
+/data/misc/purepixel-arch/downloads(/.*)? u:object_r:purepixel_arch_download_file:s0
+
+/dev/tb132fu-vcodec(/.*)? u:object_r:tb132fu_vcodec_snapshot_file:s0
+/system_ext/bin/tb132fu-radio-init        u:object_r:tb132fu_radio_init_exec:s0
+/system_ext/bin/tb132fu-startup           u:object_r:tb132fu_bootstrap_exec:s0
+
+# The immutable fstab keeps the original vendor reader type after PID1 binds it.
+/system_ext/etc/tb132fu-startup/fstab\.mt8797 -- u:object_r:vendor_configs_file:s0
+# Standard power controls only. Numeric SCSI host/target IDs may vary; ueventd
+# coldboot and real device ADD events restore these canonical regular leaves.
+/sys/devices/platform/(10012000\.dvfsrc|11270000\.ufshci)/power/control -- u:object_r:sysfs_tb132fu_runtime_pm:s0
+/sys/devices/platform/11270000\.ufshci/host[0-9]+/target[0-9]+:0:0/[0-9]+:0:0:(0|1|2|49456|49476|49488)/power/control -- u:object_r:sysfs_tb132fu_runtime_pm:s0
+/sys/devices/platform/11270000\.ufshci/host[0-9]+/target[0-9]+:0:0/[0-9]+:0:0:(0|1|2|49456|49476)/power/autosuspend_delay_ms -- u:object_r:sysfs_tb132fu_runtime_pm:s0

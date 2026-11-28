@@ -1,3 +1,4 @@
-# TB132FU has no cache partition, so uncrypt stores its block map in metadata.
+# TB132FU has no cache partition. Its non-A/B OTA handoff lives under
+# /metadata/ota/purepixel, which is labeled ota_metadata_file.
 allow uncrypt ota_metadata_file:dir rw_dir_perms;
 allow uncrypt ota_metadata_file:file create_file_perms;

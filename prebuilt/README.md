@@ -1,46 +1,52 @@
 # Lenovo pen prebuilt
 
-`PenService.apk` is a proprietary Lenovo stock component and is intentionally
-not committed. Extract it from the matching TB132FU stock image and verify:
+`PenService.apk` is a locally derived proprietary Lenovo component and is
+intentionally not committed. Its only code change replaces the unconditional
+`PenIMEApp.onCreate()` call that enrolls LenovoIME for every fresh user with
+three DEX NOP instructions. Pen features and explicit handwriting opt-in remain
+available, while Gboard stays the sole keyboard during Setup Wizard.
+
+Extract the original APK from the matching TB132FU stock image and verify:
 
 ```text
-SHA-256  7d43d5a67de8934bd96dfa4119caf145937f78353d25f493fcc812a661f967ef
+stock SHA-256  7d43d5a67de8934bd96dfa4119caf145937f78353d25f493fcc812a661f967ef
 package  com.lenovo.penservice
 version  1.3.7.021620241106 (13070216)
 ```
 
-The build re-signs this package with the ROM platform certificate because its
-manifest uses `android.uid.system`.
+Generate and verify the exact build input:
 
-## Pen notification audio
-
-Pure Pixel 17 R1 also uses two small pen notification audio payloads. Their
-redistribution license has not been established, so they are intentionally
-excluded from this repository and ignored by Git. Supply legally obtained
-copies at these paths and verify them before building:
-
-```text
-prebuilt/pen_mono.wav
-SHA-256  25fe878cb7ebc5c5f41a1a611490a1a0b20b84e812753b435fea5643d6f0e128
-
-prebuilt/pen_sound.ogg
-SHA-256  04708555177533bb864b32a8657ae7fd2c1eaa448ed5d29cd9077dd805fa1c5a
+```sh
+tools/patch_penservice_no_auto_ime.py patch \
+    /path/to/stock/PenService.apk prebuilt/PenService.apk
+tools/patch_penservice_no_auto_ime.py verify prebuilt/PenService.apk
 ```
 
-These media files, `PenService.apk`, ROM signing material, Google packages,
-and generated partition images are not part of the public device source.
+The expected derived SHA-256 is
+`ea84bb8f625792c9d9d0adc969fb8fda80fcef186d58acfc5832e1b80b3fcc98`.
+The build refuses any other input and re-signs this package with the ROM
+platform certificate because its manifest uses `android.uid.system`.
 
-## HDMI audio delegate
+`bootanimation.zip` is the black 2560x1600 Pixel Tablet animation extracted
+from the official `tangorpro` build `CP41.260731.005.A2` payload (SHA-256
+`df7265cfd8466a3e4e5b4d3f897d4d1c53f0b15872da93deba6d32f44b7e8f41`).
+`bootanimation-landscape.zip` is the generated fallback produced by
+`tools/rotate_bootanimation.py`. The qualified product candidate instead pairs
+Google's untouched `bootanimation.zip` with Android's standard
+`ro.bootanim.set_orientation_logical_0=ORIENTATION_90` contract. BootAnimation
+and WindowManager then share one landscape projection from early boot through
+the first framework surface, while portrait remains the natural application
+orientation and accelerometer rotation remains enabled.
 
-Pure Pixel 17 R5 also uses one locally supplied, hash-pinned compatibility
-derivative of Lenovo's retained 32-bit MT6893 primary audio HAL:
+Regenerate it from the retained black source animation with:
 
 ```text
-prebuilt-local/audio.primary.mt6893.pcm16.so
-SHA-256  783d48f8894e994b8244126f2e3462f3c47f8d03b16f3bbabf25a8c56fbc45ec
+python3 tools/rotate_bootanimation.py \
+    prebuilt/bootanimation.zip prebuilt/bootanimation-landscape.zip \
+    --direction clockwise
 ```
 
-That proprietary binary is intentionally ignored by Git and is not distributed
-in this repository. The open `tb132fu-audio-hal-pcm16.c` verifier pins the
-Lenovo build identity and the exact PCM16 instruction contract; the open
-frame-accounting wrapper refuses every unknown delegate or HDMI format.
+The generator also canonicalizes ZIP entry order. Android's native boot
+animation player consumes frames in archive order rather than sorting their
+filenames, while the retained source ZIP stores its numbered frames out of
+order.

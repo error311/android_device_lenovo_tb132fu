@@ -2,7 +2,24 @@ allow init proc_gesture_control:file rw_file_perms;
 allow init sysfs_goodix_pen:file w_file_perms;
 allow init sysfs_tb132fu_charge_limit:file w_file_perms;
 
-# Select the Android 17 Bluetooth audio bridge with two fixed read-only bind
-# mounts. No application or vendor domain gains mount access, and vendor files
-# remain non-writable under the platform neverallows.
+# The V177 ABI boot marker selects this fixed system_ext module cohort.
+allow init tb132fu_612_radio_module:file r_file_perms;
+allow init tb132fu_612_radio_module:system module_load;
+
+# PID1 uses the legacy sysfs hold directly, not the Binder/HIDL suspend HAL.
+# wakelock_use() also grants Binder access, which is forbidden for PID1.
+allow init sysfs_wake_lock:file rw_file_perms;
+allow init self:global_capability2_class_set block_suspend;
+
+# Keep Lenovo's immutable vendor image intact while selecting the Android 17
+# Bluetooth audio bridge from init.tb132fu.rc. Only init can issue the two
+# fixed read-only bind mounts; no app or vendor domain gains mount access and
+# vendor_file remains non-writable under the platform neverallows.
 allow init vendor_file:file mounton;
+
+# Fixed read-only speaker-profile overlays, selected before the audio HALs.
+allow init vendor_configs_file:file mounton;
+
+# Publish and retire fixed code-byte snapshots before class main.
+allow init tb132fu_vcodec_snapshot_file:dir create_dir_perms;
+allow init tb132fu_vcodec_snapshot_file:file create_file_perms;

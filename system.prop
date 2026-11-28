@@ -1,6 +1,15 @@
 # TB132FU framework-side defaults. Vendor and ODM remain authoritative for
 # MediaTek hardware properties.
 
+# Lenovo's TEE property supplier reads this runtime identity verbatim. The
+# fitted CN and ROW applicability records use TB132FU (case-sensitive).
+# Keep the lowercase build target/output directory independent of that
+# hardware identifier; do not change attestation or product-source ordering.
+ro.product.device=TB132FU
+# The updater's download/package identity is the existing lowercase release
+# codename. Keep that consumer independent of the fitted TEE device spelling.
+ro.updater.next_device=tb132fu
+
 ro.sys.sdcardfs=0
 persist.sys.strictmode.disable=true
 

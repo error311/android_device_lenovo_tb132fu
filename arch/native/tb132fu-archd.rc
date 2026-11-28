@@ -1,0 +1,58 @@
+service tb132fu-archd /system_ext/bin/tb132fu-archd
+    class late_start
+    user root
+    group root media_rw external_storage
+    disabled
+    restart_period 5
+
+on post-fs-data
+    mkdir /data/misc/purepixel-arch 0700 root root
+    restorecon_recursive /data/misc/purepixel-arch
+
+on property:sys.boot_completed=1
+    mkdir /mnt/purepixel-arch-firmware 0700 root root
+    restorecon /mnt/purepixel-arch-firmware
+    copy /vendor/firmware/BT_FW.cfg /mnt/purepixel-arch-firmware/BT_FW.cfg
+    chmod 0600 /mnt/purepixel-arch-firmware/BT_FW.cfg
+    copy /vendor/firmware/WIFI_RAM_CODE_soc3_0_1a_1.bin /mnt/purepixel-arch-firmware/WIFI_RAM_CODE_soc3_0_1a_1.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/WIFI_RAM_CODE_soc3_0_1a_1.bin
+    copy /vendor/firmware/conninfra.cfg /mnt/purepixel-arch-firmware/conninfra.cfg
+    chmod 0600 /mnt/purepixel-arch-firmware/conninfra.cfg
+    copy /vendor/firmware/soc3_0_patch_wmmcu_1a_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_patch_wmmcu_1a_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_patch_wmmcu_1a_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_bt_1_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_bt_1_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_bt_1_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_bt_1a_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_bt_1a_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_bt_1a_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_mcu_1_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_1_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_1_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_mcu_1a_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_1a_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_1a_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_mcu_e1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_e1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_mcu_e1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_wifi_1a_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_wifi_1a_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_wifi_1a_1_hdr.bin
+    copy /vendor/firmware/soc3_0_ram_wmmcu_1a_1_hdr.bin /mnt/purepixel-arch-firmware/soc3_0_ram_wmmcu_1a_1_hdr.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/soc3_0_ram_wmmcu_1a_1_hdr.bin
+    copy /vendor/firmware/spk1-cs35l43-dsp1-spk-prot.bin /mnt/purepixel-arch-firmware/spk1-cs35l43-dsp1-spk-prot.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/spk1-cs35l43-dsp1-spk-prot.bin
+    copy /vendor/firmware/spk1-cs35l43-dsp1-spk-prot.wmfw /mnt/purepixel-arch-firmware/spk1-cs35l43-dsp1-spk-prot.wmfw
+    chmod 0600 /mnt/purepixel-arch-firmware/spk1-cs35l43-dsp1-spk-prot.wmfw
+    copy /vendor/firmware/spk2-cs35l43-dsp1-spk-prot.bin /mnt/purepixel-arch-firmware/spk2-cs35l43-dsp1-spk-prot.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/spk2-cs35l43-dsp1-spk-prot.bin
+    copy /vendor/firmware/spk2-cs35l43-dsp1-spk-prot.wmfw /mnt/purepixel-arch-firmware/spk2-cs35l43-dsp1-spk-prot.wmfw
+    chmod 0600 /mnt/purepixel-arch-firmware/spk2-cs35l43-dsp1-spk-prot.wmfw
+    copy /vendor/firmware/spk3-cs35l43-dsp1-spk-prot.bin /mnt/purepixel-arch-firmware/spk3-cs35l43-dsp1-spk-prot.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/spk3-cs35l43-dsp1-spk-prot.bin
+    copy /vendor/firmware/spk3-cs35l43-dsp1-spk-prot.wmfw /mnt/purepixel-arch-firmware/spk3-cs35l43-dsp1-spk-prot.wmfw
+    chmod 0600 /mnt/purepixel-arch-firmware/spk3-cs35l43-dsp1-spk-prot.wmfw
+    copy /vendor/firmware/spk4-cs35l43-dsp1-spk-prot.bin /mnt/purepixel-arch-firmware/spk4-cs35l43-dsp1-spk-prot.bin
+    chmod 0600 /mnt/purepixel-arch-firmware/spk4-cs35l43-dsp1-spk-prot.bin
+    copy /vendor/firmware/spk4-cs35l43-dsp1-spk-prot.wmfw /mnt/purepixel-arch-firmware/spk4-cs35l43-dsp1-spk-prot.wmfw
+    chmod 0600 /mnt/purepixel-arch-firmware/spk4-cs35l43-dsp1-spk-prot.wmfw
+    copy /vendor/firmware/valhall-1691526.wa /mnt/purepixel-arch-firmware/valhall-1691526.wa
+    chmod 0600 /mnt/purepixel-arch-firmware/valhall-1691526.wa
+    copy /vendor/firmware/wifi.cfg /mnt/purepixel-arch-firmware/wifi.cfg
+    chmod 0600 /mnt/purepixel-arch-firmware/wifi.cfg
+    restorecon_recursive /mnt/purepixel-arch-firmware
+    start tb132fu-archd

@@ -1,0 +1,18 @@
+type purepixel_arch_app, domain, coredomain;
+app_domain(purepixel_arch_app)
+net_domain(purepixel_arch_app)
+
+binder_call(purepixel_arch_app, gpuservice)
+allow purepixel_arch_app app_data_file:dir create_dir_perms;
+allow purepixel_arch_app app_data_file:{ file lnk_file } create_file_perms;
+
+allow purepixel_arch_app app_api_service:service_manager find;
+allow purepixel_arch_app system_api_service:service_manager find;
+allow purepixel_arch_app purepixel_arch_service:service_manager find;
+binder_call(purepixel_arch_app, purepixel_archd)
+
+# The service returns one approved download FD. The app cannot traverse the
+# root-owned directory, choose a filename, or read any other service state.
+allow purepixel_arch_app purepixel_arch_download_file:file { read write getattr };
+
+get_prop(purepixel_arch_app, build_prop)

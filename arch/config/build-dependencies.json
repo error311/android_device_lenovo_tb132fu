@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "repositories": [
+    {
+      "id": "arch-zstd",
+      "path": "external/zstd",
+      "commit": "d9eb200abd0dada2378e112493c05b12f385536f",
+      "baseline_commit": "3c0442c12d0f0b612a8869754a3fdf22bf16ef33",
+      "changed_files": [
+        "Android.bp"
+      ],
+      "scope": "Allow this one device package to link the unchanged platform Zstd decoder statically."
+    }
+  ]
+}

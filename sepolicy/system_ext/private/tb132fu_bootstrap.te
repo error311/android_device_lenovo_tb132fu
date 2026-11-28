@@ -1,0 +1,73 @@
+# Fixed boot-only entrypoints. No permissive domain, shell/root API or general
+# caller-selected module/path/command interface is introduced.
+type tb132fu_radio_init_exec, exec_type, file_type, system_file_type;
+domain_auto_trans(init, tb132fu_radio_init_exec, modprobe)
+allow modprobe init:fd use;
+allow modprobe self:file r_file_perms;
+allow modprobe system_file:dir search;
+allow modprobe tb132fu_612_radio_module:file r_file_perms;
+allow modprobe tb132fu_612_radio_module:system module_load;
+get_prop(modprobe, bootloader_prop)
+set_prop(modprobe, tb132fu_radio_ready_prop)
+
+type tb132fu_bootstrap, domain, coredomain;
+type tb132fu_bootstrap_exec, exec_type, file_type, system_file_type;
+init_daemon_domain(tb132fu_bootstrap)
+
+# The dispatcher admits PID1/root in this exact domain and only five packaged
+# operations. Its scripts remain immutable system files and accept no paths.
+allow tb132fu_bootstrap self:file r_file_perms;
+allow tb132fu_bootstrap shell_exec:file rx_file_perms;
+allow tb132fu_bootstrap toolbox_exec:file rx_file_perms;
+allow tb132fu_bootstrap system_file:file rx_file_perms;
+allow tb132fu_bootstrap { shell_exec toolbox_exec system_file }:file execute_no_trans;
+allow tb132fu_bootstrap tb132fu_bootstrap_exec:file { read open getattr map execute execute_no_trans };
+allow tb132fu_bootstrap system_file:dir r_dir_perms;
+allow tb132fu_bootstrap init:fd use;
+allow tb132fu_bootstrap self:process { fork sigchld signal sigkill };
+
+# Regular-file access is confined to the exact consumed leaves. Generic sysfs
+# and proc files remain forbidden to this core domain.
+type sysfs_tb132fu_boot_control, fs_type, sysfs_type;
+type sysfs_tb132fu_runtime_pm, fs_type, sysfs_type, mlstrustedobject;
+type proc_tb132fu_camera_guard, fs_type, proc_type;
+allow tb132fu_bootstrap sysfs:dir r_dir_perms;
+allow tb132fu_bootstrap sysfs:lnk_file { read getattr };
+allow tb132fu_bootstrap { sysfs_tb132fu_boot_control sysfs_tb132fu_runtime_pm }:file rw_file_perms;
+allow tb132fu_bootstrap proc_tb132fu_camera_guard:file r_file_perms;
+allow tb132fu_bootstrap proc_mounts:file r_file_perms;
+allow tb132fu_bootstrap self:global_capability_class_set sys_admin;
+# This path uses only the native legacy sysfs hold, without suspend-HAL Binder.
+allow tb132fu_bootstrap sysfs_wake_lock:file rw_file_perms;
+allow tb132fu_bootstrap self:global_capability2_class_set block_suspend;
+allow tb132fu_bootstrap kmsg_device:chr_file { open write getattr };
+
+# Only the immutable read-only preflight runs in this role. PID1 owns the bind.
+allow tb132fu_bootstrap vendor_file:dir search;
+allow tb132fu_bootstrap vendor_configs_file:dir search;
+allow tb132fu_bootstrap vendor_configs_file:file r_file_perms;
+allow init proc_tb132fu_camera_guard:file r_file_perms;
+# Preserve existing current-platform direct generic readers on standard PM
+# leaves. Lenovo/versioned users retain their grants through sysfs_31_0.
+allow { hidservice serialservice } sysfs_tb132fu_runtime_pm:file getattr;
+is_flag_enabled(RELEASE_AVF_ENABLE_DEVICE_ASSIGNMENT, `
+  allow vfio_handler sysfs_tb132fu_runtime_pm:file rw_file_perms;
+')
+allow shell { sysfs_tb132fu_boot_control sysfs_tb132fu_runtime_pm proc_tb132fu_camera_guard }:file r_file_perms;
+allow dumpstate { sysfs_tb132fu_boot_control sysfs_tb132fu_runtime_pm proc_tb132fu_camera_guard }:file r_file_perms;
+
+get_prop(tb132fu_bootstrap, bootloader_prop)
+get_prop(tb132fu_bootstrap, boot_status_prop)
+get_prop(tb132fu_bootstrap, init_service_status_private_prop)
+set_prop(tb132fu_bootstrap, tb132fu_bootstrap_status_prop)
+
+# Only the fixed composition clear/query operation reaches this existing service.
+binder_use(tb132fu_bootstrap)
+binder_call(tb132fu_bootstrap, surfaceflinger)
+allow tb132fu_bootstrap surfaceflinger_service:service_manager find;
+
+# Non-sensitive startup observations remain available to ordinary diagnostics.
+get_prop(shell, tb132fu_bootstrap_status_prop)
+get_prop(shell, tb132fu_radio_ready_prop)
+get_prop(dumpstate, tb132fu_bootstrap_status_prop)
+get_prop(dumpstate, tb132fu_radio_ready_prop)

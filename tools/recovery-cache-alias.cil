@@ -1,0 +1,4 @@
+;; The fitted recovery mounts metadata at /cache for command files and logs.
+;; Keep access to encryption-key files unchanged. The policy derivation must
+;; preserve SELinux enforcing mode and all other fitted recovery permissions.
+(allow recovery cache_file (dir (mounton)))

@@ -12,3 +12,37 @@ genfscon sysfs /devices/virtual/misc/ctn730/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11d04000.i2c8/i2c-8/8-0066/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11d04000.i2c8/i2c-8/8-0066/power_supply/sc8551-standalone/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/19032000.vpu_core2/wakeup u:object_r:sysfs_wakeup:s0
+
+# Device-associated wakeup statistics use the existing suspend-reader type.
+genfscon sysfs /devices/platform/10012000.dvfsrc/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/10026000.pwrap/10026000.pwrap:mt6359-pmic/tb132fu-mt6359p-rtc/rtc/rtc0/alarmtimer.0.auto/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/10026000.pwrap/10026000.pwrap:mt6359-pmic/tb132fu-mt6359p-rtc/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/10027000.spmi/spmi-0/0-06/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/10027000.spmi/spmi-0/0-07/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/1100c000.btif/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11015000.i2c0/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11201000.usb0/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11cb0000.i2c3/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11cb1000.i2c9/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11d01000.i2c2/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11d02000.i2c4/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11d03000.i2c7/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11d04000.i2c8/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11f00000.i2c5/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11f01000.i2c6/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/17020000.venc/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/1b003000.rsc/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/1f006000.mdp_rdma0/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger/power_supply/usb/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/scp_dvfs/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/tb132fu-accessory/wakeup u:object_r:sysfs_wakeup:s0
+
+# Fixed private K1 startup controls; no directory or unrelated attribute changes.
+genfscon sysfs /module/cpuidle_psci/parameters/fitted_cpu_idle_background u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /module/cpuidle_psci/parameters/fitted_system_s2idle_policy u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /module/mediatek_drm_v1/parameters/fitted_command_idle u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /module/mtk_iommu/parameters/fitted_mdp_power_idle u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /module/ufs_mediatek/parameters/fitted_runtime_link_idle u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /module/ufs_mediatek/parameters/fitted_runtime_host_idle u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon sysfs /devices/platform/10012000.dvfsrc/mm_max_step u:object_r:sysfs_tb132fu_boot_control:s0
+genfscon proc /tb132fu_camera_native_guard u:object_r:proc_tb132fu_camera_guard:s0

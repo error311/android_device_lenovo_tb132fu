@@ -1,2 +1,6 @@
-# Platform-signed updater with a device-specific, narrow SELinux domain.
+# Platform-signed Pure Pixel updater. Keep the package in its own narrow domain
+# rather than granting update_engine access to every privileged application.
 user=_app isPrivApp=true seinfo=platform name=org.lineageos.updater domain=purepixel_updater_app type=app_data_file levelFrom=user
+
+# Pure Pixel Arch boot integration.
+user=_app isPrivApp=true seinfo=platform name=org.purepixel.arch domain=purepixel_arch_app type=app_data_file levelFrom=user

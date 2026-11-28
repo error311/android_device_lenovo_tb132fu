@@ -23,8 +23,17 @@ TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := true
 TARGET_NO_RECOVERY := true
 
-# Lenovo's public firmware packages populate only slot A. Use the classic
-# recovery updater and device releasetools so an OTA never targets slot B.
+# The kernel is built and qualified in its own public source tree. The mandatory
+# build wrapper supplies and hash-verifies it for release packaging; this tree
+# never rebuilds or repacks it.
+ifeq ($(strip $(TB132FU_PREBUILT_BOOT_IMAGE)),)
+$(error TB132FU_PREBUILT_BOOT_IMAGE must identify the audited TB132FU boot image)
+endif
+BOARD_PREBUILT_BOOTIMAGE := $(TB132FU_PREBUILT_BOOT_IMAGE)
+
+# Android 17 otherwise defaults AB_OTA_UPDATER to true. Force the deprecated
+# recovery updater so packages are applied to the active slot-A partitions and
+# can never select Lenovo's unsupported B-side boot chain.
 AB_OTA_UPDATER := false
 TARGET_RELEASETOOLS_EXTENSIONS := $(DEVICE_PATH)
 
@@ -68,13 +77,30 @@ TARGET_USERIMAGES_USE_EXT4 := true
 # 24 KiB larger, respectively, which would make fastbootd mutate super
 # metadata during a routine framework update. The image builders allocate the
 # unused capacity inside these fixed ceilings as filesystem free space.
+# The clean AOSP images stay pinned to the exact currently booted extents. The
+# optional integrated Google/Pixel package set is substantially larger, so it
+# uses separate measured ceilings. The complete CP2A.260605 Pixel graph uses
+# about 2.825 GB of product blocks and 331 MB of system_ext blocks. These
+# ceilings retain useful filesystem headroom and leave about 1.526 GB free in
+# the saved 12 GiB super geometry, even while retaining its current COW
+# extents. They do not build super or authorize resizing/flashing the live
+# logical partitions; that remains a separately reviewed device transition
+# with an exact rollback.
+ifeq ($(WITH_GAPPS),true)
+BOARD_PRODUCTIMAGE_PARTITION_SIZE := 3489660928
+else
 BOARD_PRODUCTIMAGE_PARTITION_SIZE := 582131712
+endif
 # Pin system to the allocation proven from the tablet's current super metadata.
 # This makes an oversized image fail at build time instead of relying on
 # fastbootd to resize a logical partition implicitly.  The temporary static
 # apexd probe still leaves roughly 255 MiB free in the fixed-size filesystem.
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 1317494784
+ifeq ($(WITH_GAPPS),true)
+BOARD_SYSTEM_EXTIMAGE_PARTITION_SIZE := 536870912
+else
 BOARD_SYSTEM_EXTIMAGE_PARTITION_SIZE := 360206336
+endif
 
 # The retained Android 12 vendor supplies its own version-31 CIL policy and HAL
 # manifest. Android 17 supplies the versioned platform mapping; no vendor policy
@@ -108,3 +134,15 @@ BOARD_AVB_PRODUCT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 # emitting or flashing those partitions.
 TB132FU_STOCK_VENDOR_PARTITION_SIZE := 694665216
 TB132FU_STOCK_MAIN_GROUP_SIZE := 12882804736
+
+# The retained composer requests an optional VDO fence property unavailable on
+# this command-mode panel. Keep its first/periodic notice and all other logs.
+SOONG_CONFIG_NAMESPACES += tb132fu_liblog
+SOONG_CONFIG_tb132fu_liblog += limit_optional_hwc_warning
+SOONG_CONFIG_tb132fu_liblog_limit_optional_hwc_warning := true
+
+# Retain Lenovo's removable-storage policy while accepting the native USB
+# controller path used by the fitted 6.12 kernel.
+SOONG_CONFIG_NAMESPACES += tb132fu_vold
+SOONG_CONFIG_tb132fu_vold += native_usb_path_aliases
+SOONG_CONFIG_tb132fu_vold_native_usb_path_aliases := true

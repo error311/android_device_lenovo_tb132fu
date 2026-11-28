@@ -5,7 +5,7 @@ _DEFAULT_ASSERTION_FRAGMENT = 'getprop("ro.product.device") == "tb132fu"'
 
 
 def _replace_device_assertion(info):
-  """Accept only the AOSP, Lenovo PRC, and Lenovo ROW recovery identities."""
+  """Accept the fitted identity and existing AOSP/Lenovo recovery identities."""
   if not info.script.script:
     raise RuntimeError("TB132FU OTA is missing its generated device assertion")
 
@@ -16,6 +16,7 @@ def _replace_device_assertion(info):
 
   info.script.script[-1] = (
       '(getprop("ro.product.device") == "tb132fu" ||\n'
+      ' getprop("ro.product.device") == "TB132FU" ||\n'
       ' getprop("ro.product.device") == "TB132FU_PRC" ||\n'
       ' getprop("ro.product.device") == "TB132FU_ROW") ||\n'
       ' abort("E3004: This package is for TB132FU devices; this is a \\"" + '

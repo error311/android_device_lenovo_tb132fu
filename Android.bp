@@ -1,8 +1,113 @@
 // Copyright (C) 2026
 // SPDX-License-Identifier: Apache-2.0
 
+python_binary_host {
+    name: "tb132fu-vcodec-shim-contract-tool",
+    main: "media-codecs/hevc-compat/gen-shim-contract.py",
+    srcs: ["media-codecs/hevc-compat/gen-shim-contract.py"],
+}
+
+cc_genrule {
+    name: "tb132fu_vcodec_shim_contract",
+    compile_multilib: "32",
+    srcs: [":libtb132fu_hevc_sei_compat"],
+    tools: ["tb132fu-vcodec-shim-contract-tool"],
+    out: ["tb132fu_vcodec_shim_contract.h"],
+    cmd: "$(location tb132fu-vcodec-shim-contract-tool) $(in) $(out)",
+}
+
+cc_library_shared {
+    name: "libtb132fu_hevc_sei_compat",
+    srcs: [
+        "media-codecs/hevc-compat/sei_filter.c",
+        "media-codecs/hevc-compat/hevc_sei_compat.c",
+    ],
+    compile_multilib: "32",
+    relative_install_path: "tb132fu-audio-delegate",
+    shared_libs: ["libdl", "liblog"],
+    stl: "none",
+    c_std: "c11",
+    cflags: ["-Wall", "-Wextra", "-Werror", "-fvisibility=hidden"],
+    ldflags: ["-Wl,-z,global"],
+}
+
+cc_prebuilt_library_shared {
+    name: "tb132fu_vcodec_sei_delegate",
+    owner: "lenovo",
+    system_ext_specific: true,
+    srcs: ["prebuilt-local/libvcodecdrv.sei-compat.so"],
+    stem: "libvcodecdrv.sei-compat",
+    compile_multilib: "32",
+    relative_install_path: "tb132fu-vcodec",
+    strip: { none: true },
+    // Exact private derivation preserves vendor code/data/symbol ABI. Its
+    // absolute, qualified namespace dependency is checked by derive-vcodec.py
+    // and the mandatory fitted offline/runtime gates, not generic Soong stubs.
+    check_elf_files: false,
+}
+
+cc_binary {
+    name: "tb132fu-vcodec-prepare",
+    system_ext_specific: true,
+    compile_multilib: "32",
+    static_executable: true,
+    srcs: [
+        "media-codecs/hevc-compat/prepare.c",
+        "media-codecs/hevc-compat/sha256.c",
+    ],
+    static_libs: ["liblog"],
+    generated_headers: ["tb132fu_vcodec_shim_contract"],
+    stl: "libc++_static",
+    c_std: "c11",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_binary {
+    name: "tb132fu-radio-init",
+    system_ext_specific: true,
+    compile_multilib: "64",
+    static_executable: true,
+    srcs: [
+        "platform-init/radio_main.c",
+        "platform-init/radio_loader.c",
+        "media-codecs/hevc-compat/sha256.c",
+    ],
+    local_include_dirs: ["platform-init", "media-codecs/hevc-compat"],
+    static_libs: ["liblog"],
+    stl: "libc++_static",
+    c_std: "c11",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_binary {
+    name: "tb132fu-startup",
+    system_ext_specific: true,
+    compile_multilib: "64",
+    static_executable: true,
+    srcs: ["platform-init/startup_dispatch.c"],
+    local_include_dirs: ["platform-init"],
+    static_libs: ["liblog"],
+    stl: "libc++_static",
+    c_std: "c11",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_binary {
+    name: "tb132fu-crash-archive",
+    system_ext_specific: true,
+    compile_multilib: "64",
+    srcs: ["crashlog/archive.cpp", "crashlog/main.cpp"],
+    init_rc: ["crashlog/tb132fu-crash-archive.rc"],
+    shared_libs: ["libbase", "libcrypto", "libselinux", "libz"],
+    cpp_std: "c++17",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
 android_app_import {
     name: "LenovoPenService",
+    // Locally derived from the qualified stock 1.3.7 APK. The sole DEX change
+    // removes its unconditional fresh-user LenovoIME enrollment; the ROM
+    // platform-signing stage supplies the final package signature.
     apk: "prebuilt/PenService.apk",
     certificate: "platform",
     privileged: true,
@@ -22,15 +127,33 @@ cc_binary {
 }
 
 cc_prebuilt_library_shared {
+    name: "tb132fu_thermal_native_cooling",
+    owner: "lenovo",
+    system_ext_specific: true,
+    srcs: ["prebuilt-local/android.hardware.thermal@2.0-impl.native-cooling-fresh.so"],
+    stem: "android.hardware.thermal@2.0-impl",
+    compile_multilib: "64",
+    relative_install_path: "tb132fu-thermal",
+    strip: {
+        none: true,
+    },
+    // Exact vendor ABI and dependency bytes; the reproducible generator only
+    // adapts four cooler-name entries, one CPU/GPU classification, and uses
+    // the original enumerator to refresh real states on every query.
+    // Keep Lenovo's temperature/events implementation and vendor namespace.
+    check_elf_files: false,
+}
+
+cc_prebuilt_library_shared {
     name: "tb132fu_audio_primary_pcm16",
     owner: "lenovo",
     srcs: ["prebuilt-local/audio.primary.mt6893.pcm16.so"],
     stem: "audio.primary.mt6893.pcm16",
     compile_multilib: "32",
-    // Keep the delegate alone in a dedicated immutable directory. Init binds
-    // that directory read-only onto an otherwise unused vendor directory so
-    // the vendor linker namespace can load this exact verified file without
-    // changing the retained Lenovo vendor partition.
+    // Keep the delegate in the dedicated immutable namespace directory. The
+    // separately qualified HEVC CPU-parser shim also lives here. Init exposes
+    // these exact files through the existing read-only vendor directory alias;
+    // the retained Lenovo vendor partition stays unchanged.
     relative_install_path: "tb132fu-audio-delegate",
     strip: {
         none: true,

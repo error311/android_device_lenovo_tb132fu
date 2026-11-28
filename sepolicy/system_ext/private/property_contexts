@@ -1,0 +1,23 @@
+persist.sys.purepixel.harden.aee                u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+persist.sys.purepixel.harden.factory            u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+persist.sys.purepixel.harden.getgameserver      u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+persist.sys.purepixel.harden.performance        u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+persist.sys.purepixel.harden.vndservicemanager  u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.purepixel.harden.aee                         u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.purepixel.harden.factory                     u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.purepixel.harden.getgameserver               u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.purepixel.harden.performance                 u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.purepixel.harden.vndservicemanager           u:object_r:purepixel_vendor_hardening_prop:s0 exact bool
+ro.surface_flinger.tb132fu_legacy_backlight_nits u:object_r:surfaceflinger_prop:s0 exact bool
+
+sys.tb132fu.vcodec_source u:object_r:tb132fu_vcodec_prop:s0 exact enum /vendor/lib/libvcodecdrv.so /system_ext/lib/tb132fu-vcodec/libvcodecdrv.sei-compat.so
+sys.tb132fu.vcodec_compat u:object_r:tb132fu_vcodec_prop:s0 exact enum checking unsupported-vendor original selection-failed verification-failed selected active
+
+sys.tb132fu.radio_ready u:object_r:tb132fu_radio_ready_prop:s0 exact bool
+sys.tb132fu.camera_completion u:object_r:tb132fu_bootstrap_status_prop:s0 exact string
+sys.tb132fu.camera_startup_status u:object_r:tb132fu_bootstrap_status_prop:s0 exact string
+sys.tb132fu.normal_power_status u:object_r:tb132fu_bootstrap_status_prop:s0 exact string
+sys.tb132fu.normal_power_ready u:object_r:tb132fu_bootstrap_status_prop:s0 exact bool
+sys.tb132fu.normal_sleep_status u:object_r:tb132fu_bootstrap_status_prop:s0 exact string
+sys.tb132fu.composition_status u:object_r:tb132fu_bootstrap_status_prop:s0 exact string
+sys.tb132fu.sd_fstab_status u:object_r:tb132fu_bootstrap_status_prop:s0 exact string

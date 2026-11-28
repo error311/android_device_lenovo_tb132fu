@@ -3,6 +3,7 @@
     <!-- Tablets should rotate by default; DT2W is already an AOSP default and
          is additionally synchronized to the Goodix proc node by init. -->
     <bool name="def_accelerometer_rotation">true</bool>
-    <!-- The validated ambient-light sensor supports automatic brightness. -->
+    <!-- Match Pixel behavior on a device with a validated ambient-light sensor.
+         This only seeds a fresh user's default; the setting remains user-toggleable. -->
     <bool name="def_screen_brightness_automatic_mode">true</bool>
 </resources>

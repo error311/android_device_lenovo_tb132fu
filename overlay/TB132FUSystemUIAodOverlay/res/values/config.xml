@@ -10,6 +10,13 @@
     <!-- Goodix wakes Android with KEYCODE_WAKEUP before its final wake tap reaches SystemUI.
          Keep that residual gesture out of the new keyguard falsing history. -->
     <integer name="falsing_post_aod_wake_grace_period">1000</integer>
+    <!-- A notification pulse temporarily resumes the Goodix controller, so its suspended
+         KEY_WAKEUP gesture path is unavailable until the pulse ends. Let SystemUI recognize the
+         same user-controlled double tap from ordinary touch events during that narrow interval. -->
+    <bool name="doze_pulsing_uses_touchscreen_double_tap_wake">true</bool>
+    <!-- The daytime schedule suppresses only continuous AOD overnight. Keep the independent
+         Wake-screen-for-notifications contract active while still honoring full suppression. -->
+    <bool name="doze_notification_pulse_ignores_aod_only_suppression">true</bool>
     <bool name="doze_proximity_check_before_pulse">false</bool>
     <!-- The panel has native 60 and 120 Hz modes. Continuous AOD consumes
          materially less power at 60 Hz while normal display policy remains

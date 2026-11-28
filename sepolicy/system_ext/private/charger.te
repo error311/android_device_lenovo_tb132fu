@@ -1,0 +1,11 @@
+# Lenovo's retained vendor policy labels /dev/dri/card0 as dri_device, a
+# vendor-private type absent from the current platform policy. Mirror its
+# existing declaration and attributes for the combined-policy build; init's
+# -m CIL merge preserves the fitted type and every existing node label.
+type dri_device, dev_type, mlstrustedobject;
+
+# minui uses DRM/KMS, not /dev/graphics/fb0, on the fitted 6.12 kernel.
+# Permit traversal of /dev/dri and access to the primary DRM node only. Do not
+# grant access to the Mali/render node or relabel any working display device.
+allow charger gpu_device:dir search;
+allow charger dri_device:chr_file { getattr open read write map ioctl };

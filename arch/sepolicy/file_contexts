@@ -1,0 +1,5 @@
+/system_ext/bin/tb132fu-archd u:object_r:purepixel_archd_exec:s0
+/system_ext/bin/tb132fu-arch-request u:object_r:purepixel_arch_request_exec:s0
+/mnt/purepixel-arch-firmware(/.*)? u:object_r:purepixel_arch_firmware_file:s0
+/data/misc/purepixel-arch(/.*)? u:object_r:purepixel_archd_data_file:s0
+/data/misc/purepixel-arch/downloads(/.*)? u:object_r:purepixel_arch_download_file:s0

@@ -1,0 +1,67 @@
+# The consumed DT imports system_ext after defining the six development services.
+# Keep its exact trigger names/order and common boot; replace their execution
+# with fixed, enforcing production entrypoints in the signed framework image.
+service tb132fu_r263_radio /system_ext/bin/tb132fu-radio-init
+    override
+    disabled
+    oneshot
+    user root
+    group root log readproc wifi bluetooth
+    capabilities SYS_MODULE
+    file /system_ext/lib/modules/tb132fu-612-v177/conninfra.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/connfem.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/bluetooth.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/btif_drv.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/bt_drv_6893.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/wmt_chrdev_wifi.ko r
+    file /system_ext/lib/modules/tb132fu-612-v177/wlan_drv_gen4m.ko r
+
+# This observation is admitted only after all seven ordered insertions completed.
+# A mask-write failure remains observational; the inserted cohort stays owned.
+on property:sys.tb132fu.radio_ready=1 && property:ro.boot.tb132fu_r=v514
+    write /proc/net/wlan/dbgLevel 0xff:0x0f
+    write /dev/kmsg TB132FU_R263_RADIO_READY
+
+service tb132fu_camera_startup /system_ext/bin/tb132fu-startup camera
+    override
+    disabled
+    oneshot
+    user root
+    group root log readproc wakelock
+    capabilities BLOCK_SUSPEND
+    timeout_period 80
+
+# Init's tracked-child reap callback accepts a fresh successful offer and owns
+# the actual HAL start/hold inverse. No property action can outlive the worker.
+
+service tb132fu_native_sd_fstab /system_ext/bin/tb132fu-startup sd-fstab
+    override
+    disabled
+    oneshot
+    user root
+    group root
+    capabilities
+
+service tb132fu_v164_native /system_ext/bin/tb132fu-startup composition
+    override
+    disabled
+    oneshot
+    user root
+    group root log readproc graphics
+    capabilities
+
+service tb132fu_normal_power /system_ext/bin/tb132fu-startup power
+    override
+    disabled
+    oneshot
+    user root
+    group root log readproc
+    capabilities SYS_ADMIN
+
+service tb132fu_normal_sleep /system_ext/bin/tb132fu-startup sleep
+    override
+    disabled
+    oneshot
+    user root
+    group root log readproc
+    capabilities SYS_ADMIN
