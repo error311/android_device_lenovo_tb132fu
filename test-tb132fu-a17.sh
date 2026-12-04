@@ -104,6 +104,6 @@ export SOONG_INCREMENTAL_ANALYSIS=false
 
 # shellcheck disable=SC1091
 source build/envsetup.sh >/dev/null
-lunch aosp_tb132fu-cp2a-userdebug >/dev/null
+lunch aosp_tb132fu-cp4a-userdebug >/dev/null
 
 atest -j"$jobs" "$@"

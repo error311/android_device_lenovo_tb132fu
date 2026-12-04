@@ -1,5 +1,5 @@
 aconfig_values {
-    name: "aconfig-values-device_lenovo_tb132fu-cp2a-android.view.flags-all",
+    name: "aconfig-values-device_lenovo_tb132fu-cp4a-android.view.flags-all",
     package: "android.view.flags",
     srcs: [
         "*_flag_values.textproto",

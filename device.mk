@@ -92,6 +92,9 @@ PRODUCT_PACKAGES += \
     TB132FUSettingsProviderDefaultsOverlay \
     TB132FUSystemUIAodOverlay
 
+# The QPR2 AIDL input surface queues frames correctly with the fitted codec services.
+PRODUCT_SYSTEM_PROPERTIES += debug.stagefright.c2inputsurface=-1
+
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.audio.monitorRotation=true \
     ro.purepixel.audio.mtk_channel_rotation=true \
@@ -161,16 +164,9 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.virtual_ab.enabled=false \
     ro.virtual_ab.userspace.snapshots.enabled=false
 
-# The unlocked boot state otherwise makes adbd treat an absent property as
-# authentication disabled. Keep userdebug convenient for controlled bring-up,
-# but require host-key authentication whenever a hardened user build enables
-# USB debugging explicitly.
-ifeq ($(TARGET_BUILD_VARIANT),user)
-# AOSP already emits this mandatory property for user builds.
-ifneq ($(TARGET_BUILD_VARIANT),user)
-PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
-endif
-endif
+# Require normal host-key authentication for authorized USB debugging in both
+# build variants. Keep the upstream assignment if it is already present.
+PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure?=1
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/audio_policy_configuration_a2dp_offload_disabled.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/audio_policy_configuration_a2dp_offload_disabled.xml \

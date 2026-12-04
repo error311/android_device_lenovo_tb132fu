@@ -1,7 +1,0 @@
-// TB132FU-specific Android 17 flag values layered after the platform CP2A set.
-aconfig_value_set {
-    name: "aconfig_value_set-device_lenovo_tb132fu-cp2a",
-    srcs: [
-        "*/Android.bp",
-    ],
-}

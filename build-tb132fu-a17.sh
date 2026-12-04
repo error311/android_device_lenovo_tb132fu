@@ -46,7 +46,7 @@ case "$mode" in
         ;;
     gapps)
         gapps=true
-        composition=purepixel-cp2a-260605-v3-no-living-universe
+        composition=purepixel-cp4a-261205-r8-v1-no-living-universe
         ;;
     *)
         usage >&2
@@ -57,6 +57,7 @@ esac
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source_root=$(cd -- "$script_dir/../../.." && pwd)
 project_root=$(cd -- "$source_root/../.." && pwd)
+source_relative=${source_root#"$project_root"/}
 local_tools=$(cd -- "$source_root/../native-tb132fu/tools" && pwd)
 source_lock=${TB132FU_SOURCE_LOCK:-$project_root/config/tb132fu-source-lock.tsv}
 [[ -s "$source_lock" ]] || {
@@ -155,6 +156,17 @@ if [[ -n "$locked_radio_trial" ]]; then
     fi
     export TB132FU_612_RADIO_TRIAL="$locked_radio_trial"
     printf 'TB132FU source-lock radio profile: %s\n' "$TB132FU_612_RADIO_TRIAL"
+fi
+
+if [[ "$native_kernel_input" == true ]]; then
+    startup_cohort=${locked_file_paths[camera-installed-radio-cohort]:-}
+    [[ -n "$startup_cohort" ]] || {
+        echo 'Native kernel build requires the locked startup radio cohort.' >&2
+        exit 1
+    }
+    python3 "$script_dir/tools/prepare-startup-cohort.py" \
+        --cohort "$project_root/$startup_cohort" \
+        --module-dir "$script_dir/prebuilt-kernel-6.12-v177" --alias v514
 fi
 
 [[ -n "$kernel_boot_path" && -n "$expected_boot_sha256" ]] || {
@@ -634,7 +646,7 @@ EOF
     }
 
     aperture_path=${locked_git_paths[aperture]:-}
-    expected_aperture_path=android-build/source-a17/packages/apps/Aperture
+    expected_aperture_path="$source_relative/packages/apps/Aperture"
     [[ "$aperture_path" == "$expected_aperture_path" ]] || {
         echo "TB132FU source lock must pin Aperture at $expected_aperture_path." >&2
         exit 1
@@ -759,8 +771,8 @@ EOF
             exit 1
         fi
         case "$locked_path" in
-            android-build/source-a17/vendor/pixel/gms/*)
-                allowed_gms_dirty_paths[${locked_path#android-build/source-a17/vendor/pixel/gms/}]=1
+            "$source_relative"/vendor/pixel/gms/*)
+                allowed_gms_dirty_paths[${locked_path#"$source_relative"/vendor/pixel/gms/}]=1
                 ;;
         esac
     done
@@ -781,18 +793,17 @@ if [[ "$preflight_only" == true ]]; then
     exit 0
 fi
 
-# shellcheck disable=SC1091
-source build/envsetup.sh >/dev/null
-lunch "aosp_tb132fu-cp2a-$build_variant" >/dev/null
-
 out_dir=${OUT_DIR:-out}
 stamp="$out_dir/.tb132fu-build-composition"
 wanted="TB132FU_BUILD_MODE=$mode WITH_GAPPS=$gapps COMPOSITION=$composition VARIANT=$build_variant"
 build_number_stamp="$out_dir/.tb132fu-build-number"
 wanted_build_number=${build_number:-local}
 installed_tree="$out_dir/target/product/tb132fu"
+attempt_stamp="$out_dir/.tb132fu-build-attempt"
 current=
-if [[ -f "$stamp" ]]; then
+if [[ -f "$attempt_stamp" ]]; then
+    current=$(<"$attempt_stamp")
+elif [[ -f "$stamp" ]]; then
     current=$(<"$stamp")
     # Older stamps included BUILD_NUMBER even though changing an incremental
     # label does not change the installed package graph. Accept and migrate
@@ -803,13 +814,37 @@ fi
 # Product composition changes can otherwise leave stale installed prebuilts in
 # a shared output tree. installclean preserves compiler intermediates while
 # rebuilding partition staging and images from the selected package graph.
-if [[ -d "$installed_tree" && "$current" != "$wanted" ]]; then
+composition_cleanup=false
+if [[ ( -d "$installed_tree" || -f "$attempt_stamp" ) && "$current" != "$wanted" ]]; then
     if [[ "$installclean_approved" != "$out_dir" ]]; then
         echo "TB132FU installclean refused for $out_dir: set TB132FU_INSTALLCLEAN_APPROVED=$out_dir only after reviewing the exact tree." >&2
         exit 1
     fi
+    composition_cleanup=true
+fi
+
+record_build_attempt() {
+    local pending_stamp
+    mkdir -p -- "$out_dir"
+    pending_stamp=$(mktemp "$out_dir/.tb132fu-build-attempt.XXXXXXXX")
+    printf '%s\n' "$wanted" >"$pending_stamp"
+    mv -f -- "$pending_stamp" "$attempt_stamp"
+}
+
+# CP4A lunch creates a product directory before Ninja runs. Record the
+# admitted composition first, including for retries of interrupted builds.
+if [[ "$composition_cleanup" == false ]]; then
+    record_build_attempt
+fi
+
+# shellcheck disable=SC1091
+source build/envsetup.sh >/dev/null
+lunch "aosp_tb132fu-cp4a-$build_variant" >/dev/null
+
+if [[ "$composition_cleanup" == true ]]; then
     echo "TB132FU composition changed; running installclean before $mode build."
     m installclean
+    record_build_attempt
 fi
 
 # BUILD_NUMBER is tracked by Soong for build.prop and partition images, but
@@ -1280,5 +1315,6 @@ fi
 
 printf '%s\n' "$wanted" >"$stamp"
 printf '%s\n' "$wanted_build_number" >"$build_number_stamp"
+rm -f -- "$attempt_stamp"
 
 echo "TB132FU Android 17 $mode $build_variant build completed with -j$jobs and GOMEMLIMIT=$go_limit."

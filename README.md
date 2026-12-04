@@ -1,14 +1,16 @@
-# Pure Pixel 17 R7 Android device tree
+# Pure Pixel 17.2 R8 Android device tree
 
-Android 17 device configuration for the Lenovo Tab P11 Pro Gen 2 (TB132FU).
+Android 17.2 device configuration for the Lenovo Tab P11 Pro Gen 2 (TB132FU).
 It contains the device makefiles, resource overlays, SELinux policy, recovery
 integration, and Android-side Boot Arch app and service.
+R8 pairs the Android 17.2 QPR2 platform with Linux 6.12.119 K2 and the
+December 1, 2026 platform security level.
 
 ## Build inputs
 
-Start with the [pinned Android 17 platform integration](https://github.com/error311/purepixel17-tb132fu-platform).
+Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform).
 Place this tree in `device/lenovo/tb132fu` and build the matching
-[6.12 kernel and radio modules](https://github.com/error311/tb132fu-kernel).
+[6.12 K2 kernel and matching radio modules](https://github.com/error311/tb132fu-kernel).
 The Android source tree expects the matching module files under
 `prebuilt-kernel-6.12-v177/`. The loader also depends on the corresponding
 Lenovo firmware and calibration on the tablet.
@@ -21,5 +23,9 @@ product dependency scope and the product makefiles for the expected paths.
 Use the supplied build wrapper with the intended build variant and its
 matching source and output directories. Preserve the original licenses of
 upstream code and assets.
+
+[Native Arch Linux integration](https://github.com/error311/tb132fu-arch)
+
+[Pure Pixel 17 R7 source branch](https://github.com/error311/android_device_lenovo_tb132fu/tree/purepixel17-tb132fu-r7)
 
 [Pure Pixel 17 R6 source branch](https://github.com/error311/android_device_lenovo_tb132fu/tree/purepixel17-tb132fu-r6)

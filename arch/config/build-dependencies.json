@@ -4,8 +4,8 @@
     {
       "id": "arch-zstd",
       "path": "external/zstd",
-      "commit": "d9eb200abd0dada2378e112493c05b12f385536f",
-      "baseline_commit": "3c0442c12d0f0b612a8869754a3fdf22bf16ef33",
+      "commit": "7f4b9806ffd22bdc02c9ab18ad9d40f67fc4730d",
+      "baseline_commit": "cd6bd429f88698f44d36661a4807bb048ae4f600",
       "changed_files": [
         "Android.bp"
       ],

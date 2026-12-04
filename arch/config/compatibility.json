@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "scope": "Requested reproducible kernel timestamp and HDR window brightness policy; hardware qualification pending",
+  "scope": "QPR2_NATIVE_SUPPORT_HOST_ONLY",
   "model": "TB132FU",
-  "Image_sha256": "628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af",
-  "ELF_build_id": "367a3675933d9cdb2e937450a749f9f17252397d",
+  "Image_sha256": "725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0",
+  "ELF_build_id": "92ac4f276564139e4734c60d4b55e0e0a4a98413",
   "root_uuid": "55096d50-3186-4710-93e2-cbf86146526f",
   "root_relative_path": "arch/tb132fu/a01/rootfs.ext4",
   "request_relative_path": "arch/tb132fu/boot",
-  "generation": "a70",
+  "generation": "a95",
   "physical_SD_host": "11240000.mmc"
 }

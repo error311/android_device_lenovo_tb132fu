@@ -2,12 +2,12 @@
   "schema_version": 1,
   "project_files": "https://sourceforge.net/projects/purepixel17-tb132fu/files/",
   "release_folder": "arch",
-  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af/catalog-v1.json/download",
-  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af/catalog-v1.json.sig/download",
-  "publication_status": "not_published",
+  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0/catalog-v1.json/download",
+  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0/catalog-v1.json.sig/download",
+  "publication_status": "host-qualified assets staged for R8 review",
   "image_profile": "clean-first-user-gnome",
   "personal_development_root_forbidden": true,
-  "kernel_Image_sha256": "628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af",
-  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af/manifest-v1.json/download",
-  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/628fdf1ed0f5254a7cac7b243470499c6756e0f603919c52bfef0da057bbb5af/manifest-v1.json.sig/download"
+  "kernel_Image_sha256": "725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0",
+  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0/manifest-v1.json/download",
+  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/725748548ea4219d06b7fcc73fd932e763af65d77cbb4299ab4da3bb7c7415b0/manifest-v1.json.sig/download"
 }
