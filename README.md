@@ -1,9 +1,9 @@
-# Pure Pixel 17.2 R8 Android device tree
+# Pure Pixel 17.2 R9 Android device tree
 
 Android 17.2 device configuration for the Lenovo Tab P11 Pro Gen 2 (TB132FU).
 It contains the device makefiles, resource overlays, SELinux policy, recovery
 integration, and Android-side Boot Arch app and service.
-R8 pairs the Android 17.2 QPR2 platform with Linux 6.12.119 K2 and the
+R9 pairs the Android 17.2 QPR2 platform with Linux 6.12.119 K3 and the
 December 1, 2026 platform security level.
 
 ## Build inputs

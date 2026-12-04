@@ -704,7 +704,7 @@ bool validSupport(const SupportUpdateJournal& j) {
            !j.imageBuild.empty() && j.imageBuild.size() <= 104 && j.imageBuild.rfind("preview-", 0) == 0 &&
            j.bytes > 0 && j.bytes <= 256ULL * 1024 * 1024 * 1024 && j.bytes % 4096 == 0 &&
            j.supportId.rfind("support-", 0) == 0 && j.supportId.size() <= 104 &&
-           supportDigest(j.manifestSha256) && supportDigest(j.targetImage) && j.sourceIndex < 16 &&
+           supportDigest(j.manifestSha256) && supportDigest(j.targetImage) && j.sourceIndex < kMaxSupportSources &&
            phases.count(j.phase) && (j.originalSha256.empty() || supportDigest(j.originalSha256)) &&
            ((j.phase == "copying" || j.phase == "cancelled") || supportDigest(j.originalSha256));
 }
@@ -723,7 +723,7 @@ std::string encodeSupport(const SupportUpdateJournal& j) {
 bool decodeSupport(const std::string& body, SupportUpdateJournal* output) {
     Json::Value v;
     if (!parse(body, &v) || v.size() != 13 || !v["version"].isInt() || v["version"].asInt() != 1 ||
-        !v["image_bytes"].isUInt64() || !v["source_index"].isUInt() || v["source_index"].asUInt() >= 16)
+        !v["image_bytes"].isUInt64() || !v["source_index"].isUInt())
         return false;
     for (const char* key : {"volume", "card_id", "operation", "parent_id", "image_build", "support_id",
                             "manifest_sha256", "target_image_sha256", "original_sha256", "phase"})

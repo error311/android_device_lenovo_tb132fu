@@ -31,4 +31,6 @@ interface IArchBootService {
             @utf8InCpp String operationId);
     @utf8InCpp String cancelSupport(@utf8InCpp String volumeUuid, @utf8InCpp String selectionId,
             @utf8InCpp String operationId);
+    ParcelFileDescriptor openSupportManifestInput();
+    ArchSupportUpdate checkSupportManifest(in ParcelFileDescriptor document, in byte[] signature);
 }

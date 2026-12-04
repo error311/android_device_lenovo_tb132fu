@@ -6,6 +6,8 @@
 #include <vector>
 
 namespace archboot {
+inline constexpr uint32_t kMaxSupportSources = 24;
+
 struct SupportFile {
     uint64_t bytes = 0;
     uint32_t mode = 0;

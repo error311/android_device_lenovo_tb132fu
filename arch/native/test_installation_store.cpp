@@ -356,12 +356,21 @@ int main(int argc, char** argv) {
             source.moduleKernelImage = std::string(64, 'a'); source.kernelElf = std::string(40, 'b');
             source.kernelBtf = std::string(64, 'c'); source.kernelRelease = "6.12.119-tb132fu-K1";
             for (const auto& package : supportPackages()) source.payloads[package.role] = package;
-            manifest.sources.push_back(source);
+            // The field failure used a migrated R8 installation in source row 21.
+            constexpr uint32_t r8MigratedSource = 21;
+            static_assert(r8MigratedSource < archboot::kMaxSupportSources);
+            manifest.sources.resize(archboot::kMaxSupportSources);
+            manifest.sources[r8MigratedSource] = source;
             archboot::SupportUpdateStore update(f.images, f.state, kVolume, kCard, kUuid);
             archboot::SupportUpdateJournal journal, observed;
             bool exists = true;
             good(update.read(&observed, &exists)); assert(!exists);
-            good(update.begin(manifest, std::string(64, 'e'), 0, kNew, kOld, &journal));
+            auto oversized = manifest;
+            oversized.sources.push_back(source);
+            assert(!update.begin(oversized, std::string(64, 'e'), archboot::kMaxSupportSources,
+                                 kNew, kOld, &journal).ok());
+            good(update.read(&observed, &exists)); assert(!exists);
+            good(update.begin(manifest, std::string(64, 'e'), r8MigratedSource, kNew, kOld, &journal));
             assert(journal.phase == "copying" && archboot::SupportUpdateStore::active(journal));
             good(update.copy(&journal, manifest));
             assert(journal.phase == "prepared" && journal.originalSha256 == original);
@@ -369,6 +378,7 @@ int main(int argc, char** argv) {
             good(update.requested(&journal));
             good(update.read(&observed, &exists));
             assert(exists && observed.phase == "requested" && observed.parentId == kOld);
+            assert(observed.sourceIndex == r8MigratedSource);
             assert(observed.originalSha256 == original && hashImage(f.images) == original);
             archboot::SupportUpdateJournal duplicate;
             assert(!update.begin(manifest, std::string(64, 'e'), 0, kRemove, kOld, &duplicate).ok());
@@ -389,10 +399,18 @@ int main(int argc, char** argv) {
                     changedOriginal ? "support-refuses-changed-original" : "support-publish"); f.old();
                 const auto original = hashImage(f.images);
                 auto manifest = supportFixtureManifest();
+                const auto sourceProfile = manifest.sources.front();
+                const uint32_t sourceIndex = scenario == 0 ? archboot::kMaxSupportSources - 1 : 0;
+                manifest.sources.resize(sourceIndex + 1);
+                manifest.sources[sourceIndex] = sourceProfile;
                 archboot::SupportUpdateStore update(f.images, f.state, kVolume, kCard, kUuid);
                 archboot::SupportUpdateJournal journal;
-                good(update.begin(manifest, std::string(64, 'e'), 0, kNew, kOld, &journal));
+                good(update.begin(manifest, std::string(64, 'e'), sourceIndex, kNew, kOld, &journal));
                 good(update.copy(&journal, manifest)); good(update.requested(&journal));
+                archboot::SupportUpdateJournal reread;
+                bool journalExists = false;
+                good(update.read(&reread, &journalExists));
+                assert(journalExists && reread.sourceIndex == sourceIndex);
                 // Materialize the separately tested guest-result fixture. The
                 // actual ARM pacman/data-preservation transaction has its own
                 // COW test; this exercises publication of its completed result.

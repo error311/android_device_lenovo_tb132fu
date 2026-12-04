@@ -67,6 +67,7 @@ constexpr char kPermission[] = "org.purepixel.arch.permission.MANAGE_ARCH";
 constexpr char kHelper[] = "/system_ext/bin/tb132fu-arch-request";
 constexpr long kExfatMagic = 0x2011bab0;
 constexpr uint64_t kGiB = 1024ULL * 1024 * 1024;
+constexpr size_t kMaxSupportDocumentBytes = 1024 * 1024;
 constexpr char kPrivateRoot[] = "/data/misc/purepixel-arch";
 
 Status denied() { return Status::fromExceptionCode(Status::EX_SECURITY); }
@@ -360,25 +361,36 @@ void cleanupCache(int directory, const std::string& name, unique_fd* file, archb
     if (fsync(directory)) errors->add("cache-retirement-sync", errno);
 }
 
-bool readSmallAt(int directory, const char* name, size_t maximum, std::string* output,
-                  bool privateOwner = true) {
-    unique_fd file(openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    struct stat before{}, after{};
-    if (!file.ok() || fstat(file.get(), &before) || !S_ISREG(before.st_mode) ||
-        before.st_nlink != 1 || (privateOwner && (before.st_uid != 0 || before.st_mode & 0077)) ||
-        before.st_size <= 0 || static_cast<uint64_t>(before.st_size) > maximum) return false;
+bool readSmallFile(int fd, const struct stat& before, size_t maximum, std::string* output) {
+    if (before.st_size <= 0 || static_cast<uint64_t>(before.st_size) > maximum) return false;
     std::string bytes(static_cast<size_t>(before.st_size), '\0');
     size_t offset = 0;
     while (offset < bytes.size()) {
-        const auto n = read(file.get(), bytes.data() + offset, bytes.size() - offset);
+        const auto n = pread(fd, bytes.data() + offset, bytes.size() - offset,
+                             static_cast<off_t>(offset));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return false;
         offset += static_cast<size_t>(n);
     }
-    if (fstat(file.get(), &after) || before.st_dev != after.st_dev || before.st_ino != after.st_ino ||
-        before.st_size != after.st_size || before.st_mtim.tv_sec != after.st_mtim.tv_sec ||
-        before.st_mtim.tv_nsec != after.st_mtim.tv_nsec || before.st_ctim.tv_sec != after.st_ctim.tv_sec ||
-        before.st_ctim.tv_nsec != after.st_ctim.tv_nsec) return false;
+    struct stat after{};
+    if (fstat(fd, &after) || before.st_dev != after.st_dev || before.st_ino != after.st_ino ||
+        before.st_nlink != after.st_nlink || before.st_size != after.st_size ||
+        before.st_mtim.tv_sec != after.st_mtim.tv_sec || before.st_mtim.tv_nsec != after.st_mtim.tv_nsec ||
+        before.st_ctim.tv_sec != after.st_ctim.tv_sec || before.st_ctim.tv_nsec != after.st_ctim.tv_nsec)
+        return false;
+    *output = std::move(bytes);
+    return true;
+}
+
+bool readSmallAt(int directory, const char* name, size_t maximum, std::string* output,
+                 bool privateOwner = true) {
+    unique_fd file(openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    struct stat before{};
+    if (!file.ok() || fstat(file.get(), &before) || !S_ISREG(before.st_mode) ||
+        before.st_nlink != 1 || (privateOwner && (before.st_uid != 0 || before.st_mode & 0077)))
+        return false;
+    std::string bytes;
+    if (!readSmallFile(file.get(), before, maximum, &bytes)) return false;
     archboot::ImageResult closed;
     closeChecked(&file, &closed);
     if (!closed.ok()) return false;
@@ -495,7 +507,7 @@ class ArchBoot final : public BnArchBootService {
         if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
         unique_fd directory = privateDirectory("support", id, false);
         std::string text, proof;
-        if (!directory.ok() || !readSmallAt(directory.get(), "manifest.json", 1024 * 1024, &text) ||
+        if (!directory.ok() || !readSmallAt(directory.get(), "manifest.json", kMaxSupportDocumentBytes, &text) ||
             !readSmallAt(directory.get(), "manifest.json.sig", 16384, &proof) || digestText(text) != id)
             return false;
         const std::vector<uint8_t> key(kCatalogPublicKey, kCatalogPublicKey + sizeof(kCatalogPublicKey));
@@ -792,7 +804,7 @@ class ArchBoot final : public BnArchBootService {
                         const std::vector<uint8_t>& signature, archboot::ImageResult* errors) const {
         unique_fd update = supportDirectory(context, journal.operation);
         std::string text, proof, metadata;
-        if (!update.ok() || !readSmallAt(update.get(), "manifest.json", 1024 * 1024, &text, false) ||
+        if (!update.ok() || !readSmallAt(update.get(), "manifest.json", kMaxSupportDocumentBytes, &text, false) ||
             !readSmallAt(update.get(), "manifest.json.sig", 16384, &proof, false) ||
             text != document || proof != std::string(signature.begin(), signature.end()) ||
             !readSmallAt(update.get(), "context.json", 8192, &metadata, false)) {
@@ -902,21 +914,14 @@ class ArchBoot final : public BnArchBootService {
         cancelled_.store(false);
         return true;
     }
-public:
-    ~ArchBoot() override {
-        cancelled_.store(true);
-        if (worker_.joinable()) worker_.join();
-    }
-    Status checkSupportUpdate(const std::vector<uint8_t>& document,
-                              const std::vector<uint8_t>& signature,
-                              ArchSupportUpdate* result) override {
-        if (!authorized()) return denied();
+    Status verifyAndCacheSupport(const std::string& text,
+                                 const std::vector<uint8_t>& signature,
+                                 ArchSupportUpdate* result) {
         std::lock_guard<std::mutex> guard(lock_);
         if (!supportKernelCompatible()) return failure("A matching Pure Pixel kernel is required for this update.");
         archboot::SupportManifest candidate;
         std::string error;
         const std::vector<uint8_t> key(kCatalogPublicKey, kCatalogPublicKey + sizeof(kCatalogPublicKey));
-        const std::string text(document.begin(), document.end());
         if (!archboot::verifySupportManifest(text, signature, key, kKernelImage, kKernelBuildId,
                                              kKernelBtf, kRootUuid, 3, &candidate, &error)) return failure(error);
         const auto id = digestText(text);
@@ -931,6 +936,46 @@ public:
         supportDocument_ = text; supportSignature_ = signature;
         return Status::ok();
     }
+
+public:
+    ~ArchBoot() override {
+        cancelled_.store(true);
+        if (worker_.joinable()) worker_.join();
+    }
+    Status checkSupportUpdate(const std::vector<uint8_t>& document,
+                              const std::vector<uint8_t>& signature,
+                              ArchSupportUpdate* result) override {
+        if (!authorized()) return denied();
+        if (document.empty() || document.size() > kMaxSupportDocumentBytes)
+            return failure("Invalid Arch support metadata.");
+        return verifyAndCacheSupport(std::string(document.begin(), document.end()), signature, result);
+    }
+
+    Status openSupportManifestInput(android::os::ParcelFileDescriptor* result) override {
+        if (!authorized()) return denied();
+        unique_fd downloads = privateDirectory("downloads", "", true);
+        if (!downloads.ok()) return failure("Could not prepare the Arch support manifest.");
+        // Use the same daemon-owned label as the approved download FDs.
+        // The anonymous F2FS inode is retired when both sides close it.
+        unique_fd input(openat(downloads.get(), ".", O_RDWR | O_TMPFILE | O_CLOEXEC, 0600));
+        if (!input.ok()) return failure("Could not prepare the Arch support manifest.");
+        *result = android::os::ParcelFileDescriptor(std::move(input));
+        return Status::ok();
+    }
+
+    Status checkSupportManifest(const android::os::ParcelFileDescriptor& document,
+                               const std::vector<uint8_t>& signature,
+                               ArchSupportUpdate* result) override {
+        if (!authorized()) return denied();
+        struct stat info{};
+        std::string text;
+        if (fstat(document.get(), &info) || !S_ISREG(info.st_mode) || info.st_nlink != 0 ||
+            info.st_uid != 0 || (info.st_mode & 0077) ||
+            !readSmallFile(document.get(), info, kMaxSupportDocumentBytes, &text))
+            return failure("Could not read the Arch support manifest.");
+        return verifyAndCacheSupport(text, signature, result);
+    }
+
     Status checkCatalog(const std::vector<uint8_t>& document,
                         const std::vector<uint8_t>& signature, ArchCatalog* result) override {
         if (!authorized()) return denied();

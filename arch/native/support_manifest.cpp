@@ -194,7 +194,7 @@ bool verifySupportManifest(const std::string& document,
             return fail("The support update change description is invalid.");
         candidate.changes.push_back(entry.asString());
     }
-    if (!root["sources"].isArray() || root["sources"].empty() || root["sources"].size() > 16)
+    if (!root["sources"].isArray() || root["sources"].empty() || root["sources"].size() > kMaxSupportSources)
         return fail("The support update has no supported installed version.");
     std::set<std::string> sourceIds;
     for (const auto& entry : root["sources"]) {
