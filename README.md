@@ -8,9 +8,9 @@ December 1, 2026 platform security level.
 
 ## Build inputs
 
-Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform).
+Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform/tree/purepixel17-r9-k3).
 Place this tree in `device/lenovo/tb132fu` and build the matching
-[6.12 K2 kernel and matching radio modules](https://github.com/error311/tb132fu-kernel).
+[Linux 6.12.119 K3 source](https://github.com/error311/tb132fu-kernel/tree/purepixel17-r9-k3) with the matching radio modules.
 The Android source tree expects the matching module files under
 `prebuilt-kernel-6.12-v177/`. The loader also depends on the corresponding
 Lenovo firmware and calibration on the tablet.
@@ -24,7 +24,13 @@ Use the supplied build wrapper with the intended build variant and its
 matching source and output directories. Preserve the original licenses of
 upstream code and assets.
 
-[Native Arch Linux integration](https://github.com/error311/tb132fu-arch)
+## Boot Arch
+
+R9 supports preserving updates for existing managed Arch installations.
+Use **Update Arch support** in Boot Arch. After the maintenance restart,
+reopen Boot Arch in Android and choose **Continue support update**.
+
+[Matching Arch integration source](https://github.com/error311/tb132fu-arch/tree/purepixel17-r9-k3)
 
 [Pure Pixel 17 R7 source branch](https://github.com/error311/android_device_lenovo_tb132fu/tree/purepixel17-tb132fu-r7)
 
