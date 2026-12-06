@@ -37,7 +37,8 @@ bool volume(const std::string& text) {
 }
 
 bool valid(const SupportRequest& r) {
-    return hex(r.kernelImage, 64) && hex(r.manifestSha256, 64) && hex(r.originalSha256, 64) &&
+    return (r.schemaVersion == 1 || r.schemaVersion == kSupportRequestVerifyBeforeMaintenanceWrites) &&
+           hex(r.kernelImage, 64) && hex(r.manifestSha256, 64) && hex(r.originalSha256, 64) &&
            volume(r.volume) && hex(r.card, 32) && hex(r.installedId, 32) && hex(r.operation, 32) &&
            !r.generation.empty() && r.generation.size() <= 32 &&
            ((r.generation.front() >= 'a' && r.generation.front() <= 'z') ||
@@ -49,7 +50,7 @@ bool valid(const SupportRequest& r) {
 
 std::string encode(const SupportRequest& r) {
     Json::Value v;
-    v["schema_version"] = 1;
+    v["schema_version"] = r.schemaVersion;
     v["kind"] = "support-update";
     v["kernel_image_sha256"] = r.kernelImage;
     v["manifest_sha256"] = r.manifestSha256;
@@ -78,15 +79,16 @@ bool decode(const std::string& bytes, SupportRequest* output) {
     const std::set<std::string> expected = {"schema_version", "kind", "kernel_image_sha256",
         "manifest_sha256", "original_sha256", "volume_uuid", "card_id", "installed_id",
         "operation", "generation"};
+    const auto& schema = v["schema_version"];
     if (std::set<std::string>(names.begin(), names.end()) != expected ||
-        !((v["schema_version"].type() == Json::intValue && v["schema_version"].asInt64() == 1) ||
-          (v["schema_version"].type() == Json::uintValue && v["schema_version"].asUInt64() == 1)) ||
+        (schema.type() != Json::intValue && schema.type() != Json::uintValue) || !schema.isUInt() ||
         v["kind"] != "support-update") return false;
     for (const auto& key : expected)
         if (key != "schema_version" && !v[key].isString()) return false;
     SupportRequest r{v["kernel_image_sha256"].asString(), v["manifest_sha256"].asString(),
         v["original_sha256"].asString(), v["volume_uuid"].asString(), v["card_id"].asString(),
-        v["installed_id"].asString(), v["operation"].asString(), v["generation"].asString()};
+        v["installed_id"].asString(), v["operation"].asString(), v["generation"].asString(),
+        schema.asUInt()};
     if (!valid(r)) return false;
     *output = std::move(r);
     return true;

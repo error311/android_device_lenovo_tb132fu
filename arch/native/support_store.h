@@ -34,7 +34,9 @@ public:
                        SupportUpdateJournal* journal) const;
     ImageResult copy(SupportUpdateJournal* journal, const SupportManifest& manifest,
                       InstallationStore::CloneProgress progress = nullptr,
-                      void* context = nullptr) const;
+                      void* context = nullptr,
+                      InstallationStore::CloneReadback readback =
+                          InstallationStore::CloneReadback::VerifyNow) const;
     ImageResult requested(SupportUpdateJournal* journal) const;
     ImageResult publish(SupportUpdateJournal* journal, const SupportManifest& manifest,
                         HashProgress progress = nullptr, void* progressContext = nullptr) const;

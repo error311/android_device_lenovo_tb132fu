@@ -77,6 +77,9 @@ int main(int argc, char** argv) {
     v["schema_version"] = true;
     reject(encode(v));
     v = root;
+    v["schema_version"] = 3;
+    reject(encode(v));
+    v = root;
     v["schema_version"] = Json::UInt64(std::numeric_limits<uint64_t>::max());
     reject(encode(v));
     v = root;
@@ -114,8 +117,11 @@ int main(int argc, char** argv) {
     assert(!archboot::armSupportRequest(directory, selected).ok());
     ++rejected;
     selected.operation = std::string(32, '3');
+    selected.schemaVersion = archboot::kSupportRequestVerifyBeforeMaintenanceWrites;
     assert(archboot::armSupportRequest(directory, selected).ok());
     const auto next = read("support-request.json");
+    assert(archboot::readSupportRequest(directory, selected.kernelImage, &result, &exists).ok());
+    assert(exists && result.schemaVersion == selected.schemaVersion);
     assert(archboot::retireSupportRequest(directory, selected.kernelImage, selected.operation, true, &result).ok());
     assert(read("support-consumed-" + selected.operation) == next);
     assert(!archboot::armSupportRequest(directory, selected).ok());

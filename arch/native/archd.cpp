@@ -717,7 +717,8 @@ class ArchBoot final : public BnArchBootService {
         }
         if (journal->phase != "requested") { errors->add("support-handoff-phase", ESTALE); return false; }
         const archboot::SupportRequest request{kKernelImage, journal->manifestSha256, journal->originalSha256,
-            context.mount.uuid, context.card, journal->parentId, journal->operation, kGeneration};
+            context.mount.uuid, context.card, journal->parentId, journal->operation, kGeneration,
+            exists ? existing.schemaVersion : archboot::kSupportRequestVerifyBeforeMaintenanceWrites};
         if (exists) {
             if (archboot::supportRequestDocument(existing) != archboot::supportRequestDocument(request))
                 errors->add("support-existing-request-changed", ESTALE);
@@ -758,7 +759,8 @@ class ArchBoot final : public BnArchBootService {
                     return true;
                 }
             } copy{this};
-            errors = updates.copy(&journal, manifest, Copy::progress, &copy);
+            errors = updates.copy(&journal, manifest, Copy::progress, &copy,
+                archboot::InstallationStore::CloneReadback::VerifyBeforeMaintenanceWrites);
             if (!errors.ok()) return errors;
             unique_fd arch = childDirectory(context.media.get(), "arch", false, 0755);
             unique_fd board = arch.ok() ? childDirectory(arch.get(), "tb132fu", false, 0755) : unique_fd{};
@@ -860,9 +862,13 @@ class ArchBoot final : public BnArchBootService {
             bool consumed = false;
             std::string retired;
             if (readSmallAt(boot.get(), ("support-consumed-" + journal.operation).c_str(), 4096, &retired, false)) {
-                const archboot::SupportRequest expected{kKernelImage, journal.manifestSha256, journal.originalSha256,
+                archboot::SupportRequest expected{kKernelImage, journal.manifestSha256, journal.originalSha256,
                     context.mount.uuid, context.card, journal.parentId, journal.operation, kGeneration};
                 consumed = retired == archboot::supportRequestDocument(expected);
+                if (!consumed) {
+                    expected.schemaVersion = archboot::kSupportRequestVerifyBeforeMaintenanceWrites;
+                    consumed = retired == archboot::supportRequestDocument(expected);
+                }
                 if (!consumed) { errors.add("support-retired-request-context", ESTALE); return errors; }
             }
             if (journal.phase == "handoff" || consumed) {

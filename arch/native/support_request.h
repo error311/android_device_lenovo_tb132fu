@@ -5,6 +5,8 @@
 #include <string>
 
 namespace archboot {
+inline constexpr unsigned kSupportRequestVerifyBeforeMaintenanceWrites = 2;
+
 struct SupportRequest {
     std::string kernelImage;
     std::string manifestSha256;
@@ -14,6 +16,7 @@ struct SupportRequest {
     std::string installedId;
     std::string operation;
     std::string generation;
+    unsigned schemaVersion = 1;
 };
 
 std::string supportRequestDocument(const SupportRequest& request);

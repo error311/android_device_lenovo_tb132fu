@@ -392,7 +392,8 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
                                             const std::vector<SupportPackage>& sourcePackages,
                                             std::string* originalSha256,
                                             CloneProgress progress, void* context,
-                                            const SupportSource* qualifiedSource) const {
+                                            const SupportSource* qualifiedSource,
+                                            CloneReadback readback) const {
     InstallationJournal current;
     bool exists = false;
     auto result = read(&current, &exists);
@@ -461,10 +462,12 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
             qualifiedSource ? qualifiedSource->kernelRelease : std::string{});
         if (!result.ok() || !leases.add(source) || !leases.add(stage)) break;
         std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> input(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-        std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> output(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+        std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> output(nullptr, EVP_MD_CTX_free);
+        const bool verifyNow = readback == CloneReadback::VerifyNow;
+        if (verifyNow) output.reset(EVP_MD_CTX_new());
         std::unique_ptr<unsigned char[]> buffer(new (std::nothrow) unsigned char[262144]);
-        if (!input || !output || !buffer || EVP_DigestInit_ex(input.get(), EVP_sha256(), nullptr) != 1 ||
-            EVP_DigestInit_ex(output.get(), EVP_sha256(), nullptr) != 1) {
+        if (!input || !buffer || EVP_DigestInit_ex(input.get(), EVP_sha256(), nullptr) != 1 ||
+            (verifyNow && (!output || EVP_DigestInit_ex(output.get(), EVP_sha256(), nullptr) != 1))) {
             result.add("support-clone-digest-init", ENOMEM); break;
         }
         if (ftruncate(stage.descriptor.get(), static_cast<off_t>(bytes))) {
@@ -498,7 +501,7 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
         if (!result.ok()) break;
         if (fsync(stage.descriptor.get())) { result.add("support-clone-fsync", errno); break; }
         offset = 0;
-        while (offset < bytes && result.ok()) {
+        while (verifyNow && offset < bytes && result.ok()) {
             if (!leases.check()) break;
             if (progress && !progress(offset, bytes, true, context)) {
                 result.add("support-clone-verify-cancelled", ECANCELED); break;
@@ -516,12 +519,20 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
         if (!result.ok()) break;
         std::array<unsigned char, EVP_MAX_MD_SIZE> left{}, right{};
         unsigned leftSize = 0, rightSize = 0;
-        if (EVP_DigestFinal_ex(input.get(), left.data(), &leftSize) != 1 ||
-            EVP_DigestFinal_ex(output.get(), right.data(), &rightSize) != 1 ||
-            leftSize != 32 || rightSize != 32 || std::memcmp(left.data(), right.data(), 32)) {
+        if (EVP_DigestFinal_ex(input.get(), left.data(), &leftSize) != 1 || leftSize != 32 ||
+            (verifyNow && (EVP_DigestFinal_ex(output.get(), right.data(), &rightSize) != 1 ||
+                           rightSize != 32 || std::memcmp(left.data(), right.data(), 32)))) {
             result.add("support-clone-byte-identity", EBADMSG); break;
         }
-        struct stat after{}, named{};
+        struct stat after{}, named{}, targetAfter{};
+        if (fstat(stage.descriptor.get(), &targetAfter)) {
+            result.add("support-clone-target-recheck", errno); break;
+        }
+        if (stage.identity.st_dev != targetAfter.st_dev || stage.identity.st_ino != targetAfter.st_ino ||
+            targetAfter.st_nlink != 1 || targetAfter.st_size < 0 ||
+            static_cast<uint64_t>(targetAfter.st_size) != bytes) {
+            result.add("support-clone-target-changed", ESTALE); break;
+        }
         if (fstat(source.descriptor.get(), &after) || fstatat(images_, kRoot, &named, AT_SYMLINK_NOFOLLOW)) {
             result.add("support-clone-source-recheck", errno); break;
         }
@@ -872,7 +883,8 @@ ImageResult SupportUpdateStore::begin(const SupportManifest& manifest, const std
 }
 
 ImageResult SupportUpdateStore::copy(SupportUpdateJournal* journal, const SupportManifest& manifest,
-                                     InstallationStore::CloneProgress progress, void* context) const {
+                                     InstallationStore::CloneProgress progress, void* context,
+                                     InstallationStore::CloneReadback readback) const {
     ImageResult result;
     if (!admitted(*journal) || journal->phase != "copying" || journal->supportId != manifest.id ||
         journal->targetImage != manifest.kernelImage || journal->sourceIndex >= manifest.sources.size()) {
@@ -886,7 +898,8 @@ ImageResult SupportUpdateStore::copy(SupportUpdateJournal* journal, const Suppor
         for (const auto& [role, package] : source.payloads) { (void)role; packages.push_back(package); }
         InstallationStore installed(images_, private_, volume_, card_, uuid_);
         std::string hash;
-        result = installed.cloneCurrent(stage.get(), journal->parentId, packages, &hash, progress, context, &source);
+        result = installed.cloneCurrent(stage.get(), journal->parentId, packages, &hash,
+                                        progress, context, &source, readback);
         if (result.ok()) {
             journal->originalSha256 = std::move(hash);
             journal->phase = "prepared";

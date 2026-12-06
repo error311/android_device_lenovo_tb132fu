@@ -274,6 +274,22 @@ int main(int argc, char** argv) {
             ++passed;
         }
         {
+            Fixture f(base, "clone-deferred-readback"); f.old(); auto s = f.store();
+            const auto original = hashImage(f.images);
+            const int target = openat(f.images, "support-clone", O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+            assert(target >= 0);
+            const auto copyOnly = [](uint64_t, uint64_t, bool verifying, void*) noexcept {
+                return !verifying;
+            };
+            std::string source;
+            good(s.cloneCurrent(target, kOld, supportPackages(), &source, copyOnly, nullptr,
+                                nullptr, archboot::InstallationStore::CloneReadback::VerifyBeforeMaintenanceWrites));
+            assert(source == original && hashImage(f.images, "support-clone") == original);
+            assert(close(target) == 0 && hashImage(f.images) == original);
+            assert(f.read().phase == "complete" && f.marker().find(kOld) != std::string::npos);
+            ++passed;
+        }
+        {
             Fixture f(base, "source-hash-commit-accepted"); f.old(); auto s = f.store();
             const auto source = hashImage(f.images);
             archboot::InstallationJournal j;

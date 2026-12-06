@@ -5,12 +5,12 @@
 #include "radio_loader.h"
 #include "startup_contract.h"
 static const struct tb132fu_radio_module tb132fu_radio_modules[] = {
-    {"/system_ext/lib/modules/tb132fu-612-v177/conninfra.ko", "1eb077f07e7d296f2930e1b254114b8c06c09e254397cdf358823aee6e482e8a", 3472312ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/connfem.ko", "4a9cc8bc78b061a621c87be6c7e76266c3a8a2fcaf27e8a4e603686e5c27b8a9", 561096ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/bluetooth.ko", "0d811f5fce00431fa73049da1938c20e246ce8c90a35970c25d9cbc3106cfda0", 7576560ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/btif_drv.ko", "f119b20e699bd239e662641c56aa4b058a729697132df37be83644f8351a0e0d", 902824ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/bt_drv_6893.ko", "ecee43b9873ab30d5d799691ed0ba2bf3ddce9b7362397063eeffb7e3440ca02", 2990624ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/wmt_chrdev_wifi.ko", "3ddf106a2693eb16f9f567a91aa63c07dde421fe5cc03cb66e6bb468500fc4a3", 934728ULL},
-    {"/system_ext/lib/modules/tb132fu-612-v177/wlan_drv_gen4m.ko", "1cbba716adba165ad7ecc8f75309dbff031e8d3da4a574378e83f2cd7438cac1", 51318160ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/conninfra.ko", "6ec0915739948471cc870e22455601f730759e5fda48514c2370b21f1717f736", 3472312ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/connfem.ko", "502d4f7eed14b3fd324415c23d74c33d2147784bbf711ac6da98ec12681d823b", 561096ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/bluetooth.ko", "426f950e9fd2a86a822aafcecc4ba198d5a3813d68a5e621f358595877eddb20", 7576560ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/btif_drv.ko", "eb406a1f40f08ac600d8087d6edb54f0bcd0dc871e82291bb9368e5a23d6c03c", 902824ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/bt_drv_6893.ko", "75f6c0576a6d0dd4dede82175e309cbfab85e0bec86750e83a12417d6285c08b", 2990624ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/wmt_chrdev_wifi.ko", "5a0877172178c12a475356bf82a63b8ea0ac3436ba364caa5dbdc912c222aaf6", 934728ULL},
+    {"/system_ext/lib/modules/tb132fu-612-v177/wlan_drv_gen4m.ko", "ca668645a746de4f39a5d2d914f02611129c9a2c8113d68b0d82d49883764d23", 51318160ULL},
 };
 #endif

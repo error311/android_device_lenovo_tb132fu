@@ -44,12 +44,14 @@ public:
     ImageResult recover(InstallationJournal* journal) const;
     // Copy only the admitted current managed installation into a caller-owned
     // empty sibling. The canonical root is held under an exclusive lease.
+    enum class CloneReadback { VerifyNow, VerifyBeforeMaintenanceWrites };
     using CloneProgress = bool (*)(uint64_t done, uint64_t total, bool verifying, void* context) noexcept;
     ImageResult cloneCurrent(int targetDescriptor, const std::string& installedId,
                              const std::vector<SupportPackage>& sourcePackages,
                              std::string* originalSha256,
                              CloneProgress progress = nullptr, void* context = nullptr,
-                             const SupportSource* qualifiedSource = nullptr) const;
+                             const SupportSource* qualifiedSource = nullptr,
+                             CloneReadback readback = CloneReadback::VerifyNow) const;
     // Tests inject an interruption after a successful operation, never fake IO success.
     using Checkpoint = bool (*)(const char* operation, void* context);
     void setCheckpoint(Checkpoint callback, void* context) { checkpoint_ = callback; context_ = context; }
