@@ -1,16 +1,18 @@
-# Pure Pixel 17.2 R10 Android device tree
+# Pure Pixel 17.2 R11 Android device tree
 
 Android 17.2 device configuration for the Lenovo Tab P11 Pro Gen 2 (TB132FU).
 It contains the device makefiles, resource overlays, SELinux policy, recovery
 integration, and Android-side Boot Arch app and service.
-R10 pairs the Android 17.2 QPR2 platform with Linux 6.12.119 K4 and the
+R11 pairs the Android 17.2 QPR2 platform with Linux 6.12.119 K5 and the
 December 1, 2026 platform security level.
+
+R11 uses the matching K5 boot image and radio modules. Its Boot Arch catalog and support package select the same K5 kernel.
 
 ## Build inputs
 
-Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform/tree/purepixel17-r10-k4).
+Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform/tree/purepixel17-r11-k5).
 Place this tree in `device/lenovo/tb132fu` and build the matching
-[Linux 6.12.119 K4 source](https://github.com/error311/tb132fu-kernel/tree/purepixel17-r10-k4) with the matching radio modules.
+[Linux 6.12.119 K5 source](https://github.com/error311/tb132fu-kernel/tree/purepixel17-r11-k5) with the matching radio modules.
 The Android source tree expects the matching module files under
 `prebuilt-kernel-6.12-v177/`. The loader also depends on the corresponding
 Lenovo firmware and calibration on the tablet.
@@ -26,12 +28,12 @@ upstream code and assets.
 
 ## Boot Arch
 
-R10 supports preserving updates for existing managed Arch installations.
+R11 supports preserving updates for existing managed Arch installations.
 Use **Update Arch support** in Boot Arch. After the maintenance restart,
 reopen Boot Arch in Android and choose **Continue support update**.
 The app verifies the clone through the native maintenance path before applying packages.
 
-[Matching Arch integration source](https://github.com/error311/tb132fu-arch/tree/purepixel17-r10-k4)
+[Matching Arch integration source](https://github.com/error311/tb132fu-arch/tree/purepixel17-r11-k5)
 
 [Pure Pixel 17 R7 source branch](https://github.com/error311/android_device_lenovo_tb132fu/tree/purepixel17-tb132fu-r7)
 

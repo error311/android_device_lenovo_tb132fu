@@ -2,12 +2,12 @@
   "schema_version": 1,
   "project_files": "https://sourceforge.net/projects/purepixel17-tb132fu/files/",
   "release_folder": "arch",
-  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/ea603fe1a50568e2640bdf308da70420be4121c31589ac6df604978c0be3fdf9/catalog-v1.json/download",
-  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/ea603fe1a50568e2640bdf308da70420be4121c31589ac6df604978c0be3fdf9/catalog-v1.json.sig/download",
+  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/5b2ad82d8a77c34831072047eebf1ae7c9cf44745077470c4737aac3597faf47/catalog-v1.json/download",
+  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/5b2ad82d8a77c34831072047eebf1ae7c9cf44745077470c4737aac3597faf47/catalog-v1.json.sig/download",
   "publication_status": "signed Arch preview",
   "image_profile": "clean-first-user-gnome",
   "personal_development_root_forbidden": true,
-  "kernel_Image_sha256": "ea603fe1a50568e2640bdf308da70420be4121c31589ac6df604978c0be3fdf9",
-  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/ea603fe1a50568e2640bdf308da70420be4121c31589ac6df604978c0be3fdf9/manifest-v1.json/download",
-  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/ea603fe1a50568e2640bdf308da70420be4121c31589ac6df604978c0be3fdf9/manifest-v1.json.sig/download"
+  "kernel_Image_sha256": "5b2ad82d8a77c34831072047eebf1ae7c9cf44745077470c4737aac3597faf47",
+  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/5b2ad82d8a77c34831072047eebf1ae7c9cf44745077470c4737aac3597faf47/manifest-v1.json/download",
+  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/5b2ad82d8a77c34831072047eebf1ae7c9cf44745077470c4737aac3597faf47/manifest-v1.json.sig/download"
 }
