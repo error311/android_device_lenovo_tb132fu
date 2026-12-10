@@ -53,6 +53,7 @@
 
 using android::base::unique_fd;
 using android::binder::Status;
+using archboot::kMaxSupportDocumentBytes;
 using org::purepixel::arch::control::ArchInstall;
 using org::purepixel::arch::control::ArchState;
 using org::purepixel::arch::control::ArchCatalog;
@@ -67,7 +68,6 @@ constexpr char kPermission[] = "org.purepixel.arch.permission.MANAGE_ARCH";
 constexpr char kHelper[] = "/system_ext/bin/tb132fu-arch-request";
 constexpr long kExfatMagic = 0x2011bab0;
 constexpr uint64_t kGiB = 1024ULL * 1024 * 1024;
-constexpr size_t kMaxSupportDocumentBytes = 1024 * 1024;
 constexpr char kPrivateRoot[] = "/data/misc/purepixel-arch";
 
 Status denied() { return Status::fromExceptionCode(Status::EX_SECURITY); }

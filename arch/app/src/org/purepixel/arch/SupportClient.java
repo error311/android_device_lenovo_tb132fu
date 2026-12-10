@@ -17,7 +17,7 @@ import org.purepixel.arch.control.IArchBootService;
 
 /** A separately authenticated support feed; old full-image catalogs remain intact. */
 final class SupportClient {
-    private static final int MAX_DOCUMENT_BYTES = 1024 * 1024;
+    private static final int MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 
     private SupportClient() {}
 

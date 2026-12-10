@@ -1,12 +1,14 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace archboot {
-inline constexpr uint32_t kMaxSupportSources = 24;
+inline constexpr uint32_t kMaxSupportSources = 34;
+inline constexpr std::size_t kMaxSupportDocumentBytes = 2 * 1024 * 1024;
 
 struct SupportFile {
     uint64_t bytes = 0;

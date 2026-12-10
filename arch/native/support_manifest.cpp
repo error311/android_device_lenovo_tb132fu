@@ -145,7 +145,7 @@ bool verifySupportManifest(const std::string& document,
         if (error) *error = message;
         return false;
     };
-    if (!result || document.empty() || document.size() > 1024 * 1024 ||
+    if (!result || document.empty() || document.size() > kMaxSupportDocumentBytes ||
         !hex(kernelImage, 64) || !hex(kernelElf, 40) || !hex(kernelBtf, 64))
         return fail("The support update has invalid input identities or size.");
     if (!verifySignedDocument(kDomain, document, signature, publicKeyDer))
