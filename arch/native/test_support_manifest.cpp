@@ -70,13 +70,14 @@ int main(int argc, char** argv) {
     const auto uuid = root["root_uuid"].asString();
     archboot::SupportManifest result;
     std::string error;
-    auto check = [&](const std::string& document, const std::vector<uint8_t>& proof) {
+    auto check = [&](const std::string& document, const std::vector<uint8_t>& proof,
+                     uint32_t version = archboot::kSupportReaderVersion) {
         return archboot::verifySupportManifest(document, proof, publicKey,
-            image, elf, btf, uuid, 3, &result, &error);
+            image, elf, btf, uuid, version, &result, &error);
     };
     assert(check(bytes, sign(key.get(), bytes)));
     assert(result.packages.size() == 3 && !result.sources.empty() && !result.changes.empty());
-    assert(result.sources[0].payloads.size() == 3 && result.kernelImage == image);
+    assert(result.sources[0].hasPayloads() && result.kernelImage == image);
     size_t files = 0;
     for (const auto& package : result.packages) files += package.files.size();
     assert(files > 150);  // Exercise the complete actual package inventory.
@@ -94,7 +95,8 @@ int main(int argc, char** argv) {
     auto oversized = bytes;
     oversized.resize(archboot::kMaxSupportDocumentBytes + 1, ' ');
     reject(oversized, sign(key.get(), oversized));
-    if (root["sources"].size() == archboot::kMaxSupportSources) {
+    if (root["schema_version"].asUInt() == 1) assert(check(bytes, sign(key.get(), bytes), 3));
+    if (root["schema_version"].asUInt() == 1 && root["sources"].size() == archboot::kLegacySupportSources) {
         auto excess = root;
         auto extra = root["sources"][0];
         extra["image_build_id"] = "preview-20991231.1";
@@ -123,7 +125,7 @@ int main(int argc, char** argv) {
     value["schema_version"] = true;
     malformed(value);
     value = root;
-    value["minimum_app_version"] = 4;
+    value["minimum_app_version"] = archboot::kSupportReaderVersion + 1;
     malformed(value);
     value = root;
     value["workflow"] = "overwrite-current-root";
@@ -165,11 +167,81 @@ int main(int argc, char** argv) {
     value = root;
     value["unexpected"] = 1;
     malformed(value);
+    auto compact = root;
+    compact["schema_version"] = 2;
+    compact["minimum_app_version"] = 4;
+    auto& rows = compact["sources"];
+    rows.resize(1);
+    for (uint32_t i = 1; i < archboot::kMaxSupportSources; ++i) {
+        Json::Value alias;
+        alias["image_build_id"] = "preview-test-" + std::to_string(i);
+        alias["same_profile_as"] = 0;
+        rows.append(alias);
+    }
+    const auto packed = encode(compact);
+    assert(!check(packed, sign(key.get(), packed), 3));
+    assert(check(packed, sign(key.get(), packed)));
+    assert(result.sources.size() == archboot::kMaxSupportSources);
+    assert(result.sources.back().imageBuild == rows[rows.size() - 1]["image_build_id"].asString());
+    assert(result.sources.back().payloads == result.sources.front().payloads);
+    assert(result.sources.back().moduleKernelImage == result.sources.front().moduleKernelImage);
+    auto boundary = packed;
+    assert(boundary.size() <= archboot::kMaxSupportDocumentBytes);
+    boundary.resize(archboot::kMaxSupportDocumentBytes, ' ');
+    assert(check(boundary, sign(key.get(), boundary)));
+    assert(result.sources.size() == archboot::kMaxSupportSources);
+    boundary += ' ';
+    reject(boundary, sign(key.get(), boundary));
+    // The index in the signed row matters. Reject bad references even when
+    // the target directory and package versions would otherwise be valid.
+    auto bad = compact;
+    bad["sources"].append(rows[1]);
+    bad["sources"][rows.size()]["image_build_id"] = "preview-one-over-limit";
+    malformed(bad);
+    bad = compact;
+    bad["minimum_app_version"] = 3;
+    malformed(bad);
+    bad = compact;
+    bad["schema_version"] = 1;
+    bad["minimum_app_version"] = 3;
+    bad["sources"].resize(2);
+    malformed(bad);
+    for (const Json::Value& idx : std::vector<Json::Value>{
+             -1, 1, 2, 300, true, 0.0, "0", Json::Value(), Json::UInt64(1) << 33}) {
+        bad = compact;
+        bad["sources"][1]["same_profile_as"] = idx;
+        malformed(bad);
+    }
+    bad = compact;
+    bad["sources"][2]["same_profile_as"] = 1;
+    malformed(bad);
+    bad = compact;
+    bad["sources"][0] = rows[1];
+    malformed(bad);
+    bad = compact;
+    bad["sources"][1]["package_versions"] = rows[0]["package_versions"];
+    malformed(bad);
+    bad = compact;
+    bad["sources"][1]["image_build_id"] = rows[0]["image_build_id"];
+    malformed(bad);
+    bad = compact;
+    bad["sources"][1]["image_build_id"] = "../unrelated";
+    malformed(bad);
+    bad = compact;
+    bad["sources"][2] = rows[1];
+    malformed(bad);
+    bad = compact;
+    bad["sources"][0]["payloads"]["kernel"].removeMember("links");
+    malformed(bad);
+    bad = compact;
+    bad["sources"][0] = 0;
+    malformed(bad);
     const auto encoded = encode(root);
     const auto duplicate = "{\"schema_version\":1," + encoded.substr(1);
     reject(duplicate, sign(key.get(), duplicate));
     reject(encoded + "{}", sign(key.get(), encoded + "{}"));
     assert(check(bytes, sign(key.get(), bytes)) && error.empty());
-    std::cout << "Actual three-package ownership manifest accepted; " << rejected
+    std::cout << "Accepted package ownership and " << archboot::kMaxSupportSources
+              << " profiles at " << archboot::kMaxSupportDocumentBytes << " bytes; " << rejected
               << " signature, identity, preservation and schema rejection cases passed\n";
 }

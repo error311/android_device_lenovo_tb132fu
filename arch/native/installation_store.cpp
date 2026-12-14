@@ -846,7 +846,8 @@ ImageResult SupportUpdateStore::begin(const SupportManifest& manifest, const std
     if (!result.ok()) return result;
     if (!validNonce(operation) || !validNonce(expectedInstalledId) || !supportDigest(manifestSha256) ||
         manifest.rootUuid != uuid_ || manifest.packages.size() != 3 ||
-        sourceIndex >= manifest.sources.size() || manifest.sources[sourceIndex].payloads.size() != 3 ||
+        manifest.sources.size() > kMaxSupportSources || sourceIndex >= manifest.sources.size() ||
+        !manifest.sources[sourceIndex].hasPayloads() ||
         (exists && (active(previous) || previous.operation == operation))) {
         result.add("support-update-admission", EINVAL); return result;
     }
@@ -889,18 +890,17 @@ ImageResult SupportUpdateStore::copy(SupportUpdateJournal* journal, const Suppor
                                      InstallationStore::CloneReadback readback) const {
     ImageResult result;
     if (!admitted(*journal) || journal->phase != "copying" || journal->supportId != manifest.id ||
-        journal->targetImage != manifest.kernelImage || journal->sourceIndex >= manifest.sources.size()) {
+        journal->targetImage != manifest.kernelImage || manifest.sources.size() > kMaxSupportSources ||
+        journal->sourceIndex >= manifest.sources.size() || !manifest.sources[journal->sourceIndex].hasPayloads()) {
         result.add("support-update-copy-admission", ESTALE); return result;
     }
     unique_fd stage(openat(images_, stagingName(*journal).c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     if (!stage.ok()) { result.add("support-update-stage-create", errno); return result; }
     if (syncDirectory(images_, &result)) {
         const auto& source = manifest.sources[journal->sourceIndex];
-        std::vector<SupportPackage> packages;
-        for (const auto& [role, package] : source.payloads) { (void)role; packages.push_back(package); }
         InstallationStore installed(images_, private_, volume_, card_, uuid_);
         std::string hash;
-        result = installed.cloneCurrent(stage.get(), journal->parentId, packages, &hash,
+        result = installed.cloneCurrent(stage.get(), journal->parentId, *source.payloads, &hash,
                                         progress, context, &source, readback);
         if (result.ok()) {
             journal->originalSha256 = std::move(hash);

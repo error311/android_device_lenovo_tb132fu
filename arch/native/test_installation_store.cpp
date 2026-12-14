@@ -134,7 +134,7 @@ archboot::SupportManifest supportFixtureManifest() {
     source.imageBuild = kBuild; source.releaseKernelImage = std::string(64, 'a');
     source.moduleKernelImage = std::string(64, 'a'); source.kernelElf = std::string(40, 'b');
     source.kernelBtf = std::string(64, 'c'); source.kernelRelease = manifest.kernelRelease;
-    for (const auto& package : supportPackages()) source.payloads[package.role] = package;
+    source.payloads = std::make_shared<const std::vector<archboot::SupportPackage>>(supportPackages());
     manifest.sources.push_back(source);
     return manifest;
 }
@@ -371,7 +371,7 @@ int main(int argc, char** argv) {
             source.imageBuild = kBuild; source.releaseKernelImage = std::string(64, 'a');
             source.moduleKernelImage = std::string(64, 'a'); source.kernelElf = std::string(40, 'b');
             source.kernelBtf = std::string(64, 'c'); source.kernelRelease = "6.12.119-tb132fu-K1";
-            for (const auto& package : supportPackages()) source.payloads[package.role] = package;
+            source.payloads = std::make_shared<const std::vector<archboot::SupportPackage>>(supportPackages());
             // The field failure used a migrated R8 installation in source row 21.
             constexpr uint32_t r8MigratedSource = 21;
             static_assert(r8MigratedSource < archboot::kMaxSupportSources);

@@ -3,11 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace archboot {
-inline constexpr uint32_t kMaxSupportSources = 48;
+inline constexpr uint32_t kLegacySupportSources = 48;
+inline constexpr uint32_t kMaxSupportSources = 96;
+inline constexpr uint32_t kSupportReaderVersion = 4;
 inline constexpr std::size_t kMaxSupportDocumentBytes = 2 * 1024 * 1024;
 
 struct SupportFile {
@@ -34,8 +37,11 @@ struct SupportSource {
     std::string kernelElf;
     std::string kernelBtf;
     std::string kernelRelease;
-    std::map<std::string, std::string> packageVersions;
-    std::map<std::string, SupportPackage> payloads;
+    // Several original image families can carry the same installed package
+    // set. Preserve their individual journal indices without cloning the maps.
+    std::shared_ptr<const std::vector<SupportPackage>> payloads;
+
+    bool hasPayloads() const { return payloads && payloads->size() == 3; }
 };
 
 struct SupportManifest {

@@ -514,7 +514,8 @@ class ArchBoot final : public BnArchBootService {
         std::vector<uint8_t> bytes(proof.begin(), proof.end());
         std::string error;
         if (!archboot::verifySupportManifest(text, bytes, key, kKernelImage, kKernelBuildId,
-                                             kKernelBtf, kRootUuid, 3, manifest, &error)) return false;
+                                             kKernelBtf, kRootUuid, archboot::kSupportReaderVersion,
+                                             manifest, &error)) return false;
         *document = std::move(text); *signature = std::move(bytes);
         return true;
     }
@@ -929,7 +930,8 @@ class ArchBoot final : public BnArchBootService {
         std::string error;
         const std::vector<uint8_t> key(kCatalogPublicKey, kCatalogPublicKey + sizeof(kCatalogPublicKey));
         if (!archboot::verifySupportManifest(text, signature, key, kKernelImage, kKernelBuildId,
-                                             kKernelBtf, kRootUuid, 3, &candidate, &error)) return failure(error);
+                                             kKernelBtf, kRootUuid, archboot::kSupportReaderVersion,
+                                             &candidate, &error)) return failure(error);
         const auto id = digestText(text);
         unique_fd directory = privateDirectory("support", id, true);
         archboot::ImageResult stored;
@@ -1068,11 +1070,9 @@ public:
         bool accepted = false;
         for (uint32_t i = 0; i < manifest.sources.size(); ++i) {
             const auto& source = manifest.sources[i];
-            if (!supportSourceMetadata(details, source)) continue;
-            std::vector<archboot::SupportPackage> packages;
-            for (const auto& [role, package] : source.payloads) { (void)role; packages.push_back(package); }
+            if (!source.hasPayloads() || !supportSourceMetadata(details, source)) continue;
             const auto checked = archboot::verifyImageSupportFiles(image.get(), identity.st_size, kRootUuid,
-                packages, true, source.kernelRelease);
+                *source.payloads, true, source.kernelRelease);
             if (checked.ok()) { chosen = i; accepted = true; break; }
             for (size_t n = 0; n < checked.count; ++n)
                 ALOGI("Support predecessor phase=%s code=%lld index=%d", checked.failures[n].operation,

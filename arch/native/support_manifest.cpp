@@ -162,8 +162,9 @@ bool verifySupportManifest(const std::string& document,
                       "target", "changes", "sources", "packages"}))
         return fail("The support update format is invalid.");
     uint64_t version = 0, minimum = 0;
-    if (!number(root["schema_version"], &version) || version != 1 ||
-        !number(root["minimum_app_version"], &minimum) || minimum < 3 || minimum > appVersion ||
+    if (!number(root["schema_version"], &version) || (version != 1 && version != 2) ||
+        !number(root["minimum_app_version"], &minimum) || minimum > appVersion ||
+        minimum < (version == 1 ? 3u : 4u) ||
         root["model"] != "TB132FU" || root["workflow"] != "clone-before-update-v1" ||
         !root["root_uuid"].isString() || root["root_uuid"].asString() != rootUuid ||
         !root["id"].isString() || root["id"].asString().rfind("support-", 0) != 0 ||
@@ -194,15 +195,40 @@ bool verifySupportManifest(const std::string& document,
             return fail("The support update change description is invalid.");
         candidate.changes.push_back(entry.asString());
     }
-    if (!root["sources"].isArray() || root["sources"].empty() || root["sources"].size() > kMaxSupportSources)
+    const auto maxSources = version == 1 ? kLegacySupportSources : kMaxSupportSources;
+    if (!root["sources"].isArray() || root["sources"].empty() || root["sources"].size() > maxSources)
         return fail("The support update has no supported installed version.");
     std::set<std::string> sourceIds;
+    auto appendSource = [&](SupportSource source) {
+        std::string id = source.imageBuild + ":" + source.releaseKernelImage + ":" +
+            source.moduleKernelImage + ":" + source.kernelElf + ":" + source.kernelBtf + ":" +
+            source.kernelRelease;
+        for (const auto& package : *source.payloads) id += ":" + package.version;
+        if (!sourceIds.insert(id).second) return false;
+        candidate.sources.push_back(std::move(source));
+        return true;
+    };
     for (const auto& entry : root["sources"]) {
+        if (!entry.isObject() || !entry["image_build_id"].isString() ||
+            !slug(entry["image_build_id"].asString(), 104) ||
+            entry["image_build_id"].asString().rfind("preview-", 0) != 0)
+            return fail("A supported image family is invalid.");
+        if (version == 2 && entry.isMember("same_profile_as")) {
+            // One backward reference to a fully validated profile in this
+            // signed document. The original row index stays in the journal.
+            uint64_t ref = 0;
+            if (!exact(entry, {"image_build_id", "same_profile_as"}) ||
+                !number(entry["same_profile_as"], &ref) || ref >= candidate.sources.size() ||
+                root["sources"][static_cast<Json::ArrayIndex>(ref)].isMember("same_profile_as"))
+                return fail("An installed support profile reference is invalid.");
+            auto source = candidate.sources[static_cast<size_t>(ref)];
+            source.imageBuild = entry["image_build_id"].asString();
+            if (!appendSource(std::move(source))) return fail("A supported version is repeated.");
+            continue;
+        }
         if (!exact(entry, {"image_build_id", "release_kernel_image_sha256", "module_kernel_image_sha256",
                            "kernel_elf_build_id", "kernel_btf_sha256", "module_kernel_release",
                            "package_versions", "payloads"}) ||
-            !entry["image_build_id"].isString() || !slug(entry["image_build_id"].asString(), 104) ||
-            entry["image_build_id"].asString().rfind("preview-", 0) != 0 ||
             !digest(entry["release_kernel_image_sha256"]) || !digest(entry["module_kernel_image_sha256"]) ||
             !digest(entry["kernel_elf_build_id"], 40) || !digest(entry["kernel_btf_sha256"]) ||
             !entry["module_kernel_release"].isString() ||
@@ -218,31 +244,27 @@ bool verifySupportManifest(const std::string& document,
         source.kernelElf = entry["kernel_elf_build_id"].asString();
         source.kernelBtf = entry["kernel_btf_sha256"].asString();
         source.kernelRelease = entry["module_kernel_release"].asString();
-        std::string sourceId = source.imageBuild + ":" + source.releaseKernelImage + ":" +
-            source.moduleKernelImage + ":" + source.kernelElf + ":" + source.kernelBtf + ":" +
-            source.kernelRelease;
+        std::vector<SupportPackage> packages;
+        packages.reserve(kPackages.size());
         std::set<std::string> sourceNames;
         uint64_t sourceBytes = 0;
-        for (const auto& [role, unused] : kPackages) {
-            (void)unused;
+        for (const auto& [role, name] : kPackages) {
             const auto& value = entry["package_versions"][role];
             if (!value.isString() || !slug(value.asString(), 96))
                 return fail("An installed support package version is invalid.");
-            source.packageVersions[role] = value.asString();
-            sourceId += ":" + value.asString();
             const auto& owned = entry["payloads"][role];
             SupportPackage description;
             description.role = role;
-            description.name = kPackages.at(role);
+            description.name = name;
             description.version = value.asString();
             if (!exact(owned, {"files", "links"}) ||
                 !payload(role, owned["files"], owned["links"], source.kernelRelease,
                          &sourceNames, &sourceBytes, &description))
                 return fail("An installed support ownership record is invalid.");
-            source.payloads.emplace(role, std::move(description));
+            packages.push_back(std::move(description));
         }
-        if (!sourceIds.insert(sourceId).second) return fail("A supported version is repeated.");
-        candidate.sources.push_back(std::move(source));
+        source.payloads = std::make_shared<const std::vector<SupportPackage>>(std::move(packages));
+        if (!appendSource(std::move(source))) return fail("A supported version is repeated.");
     }
     if (!root["packages"].isArray() || root["packages"].size() != 3)
         return fail("A complete kernel, graphics and platform support set is required.");
