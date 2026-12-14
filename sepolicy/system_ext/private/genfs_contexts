@@ -46,3 +46,5 @@ genfscon sysfs /module/ufs_mediatek/parameters/fitted_runtime_link_idle u:object
 genfscon sysfs /module/ufs_mediatek/parameters/fitted_runtime_host_idle u:object_r:sysfs_tb132fu_boot_control:s0
 genfscon sysfs /devices/platform/10012000.dvfsrc/mm_max_step u:object_r:sysfs_tb132fu_boot_control:s0
 genfscon proc /tb132fu_camera_native_guard u:object_r:proc_tb132fu_camera_guard:s0
+
+genfscon sysfs /module/mediatek_drm_v1/parameters/fitted_vibrant u:object_r:sysfs_tb132fu_vibrant:s0

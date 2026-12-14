@@ -65,3 +65,8 @@ service tb132fu_normal_sleep /system_ext/bin/tb132fu-startup sleep
     user root
     group root log readproc
     capabilities SYS_ADMIN
+
+# The kernel only stores a profile index. The primary panel consumes it on
+# its next normal commit. No service or write at boot is needed for Arch.
+on post-fs && property:ro.boot.tb132fu_r=v514
+    chown system system /sys/module/mediatek_drm_v1/parameters/fitted_vibrant

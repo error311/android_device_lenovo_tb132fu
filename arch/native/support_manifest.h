@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace archboot {
-inline constexpr uint32_t kMaxSupportSources = 34;
+inline constexpr uint32_t kMaxSupportSources = 48;
 inline constexpr std::size_t kMaxSupportDocumentBytes = 2 * 1024 * 1024;
 
 struct SupportFile {

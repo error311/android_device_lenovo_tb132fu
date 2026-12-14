@@ -5,3 +5,5 @@ type tb132fu_612_radio_module, system_file_type, file_type;
 
 # Private regular-file snapshots in fresh /dev tmpfs; not hardware nodes.
 type tb132fu_vcodec_snapshot_file, dev_type;
+
+type sysfs_tb132fu_vibrant, fs_type, sysfs_type;

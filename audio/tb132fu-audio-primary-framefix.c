@@ -11,8 +11,10 @@
  * the delegate's physical frame counters back to logical frames.
  *
  * This module is deliberately a narrow wrapper around the exact audited
- * PCM16 Lenovo HAL.  It passes every non-HDMI stream through unchanged and
- * refuses HDMI unless the complete contract is PCM16/stereo/48 kHz with no
+ * PCM16 Lenovo HAL. The primary speaker and HDMI streams both open card 0
+ * PCM 21 on their first write, using incompatible sample formats. Serialize
+ * that handoff while passing primary samples through unchanged. Refuse HDMI
+ * unless the complete contract is PCM16/stereo/48 kHz with no
  * special output flags.  Unknown delegate binaries and partial contracts fail
  * closed instead of falling back to the known chipmunk path.
  */
@@ -32,6 +34,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DELEGATE_PATH "/vendor/lost+found/audio.primary.mt6893.pcm16.so"
@@ -64,6 +67,13 @@ typedef int (*stream_get_presentation_position_fn)(
 struct stream_context {
     struct audio_stream_out *stream;
     stream_write_fn delegate_write;
+    int (*delegate_standby)(struct audio_stream *);
+    void (*delegate_metadata)(struct audio_stream_out *, const struct source_metadata *);
+    void (*delegate_metadata_v7)(struct audio_stream_out *, const struct source_metadata_v7 *);
+    bool hdmi;
+    bool no_tracks;
+    bool parked;
+    int standby_error;
     stream_get_latency_fn delegate_get_latency;
     stream_get_render_position_fn delegate_get_render_position;
     stream_get_presentation_position_fn delegate_get_presentation_position;
@@ -88,6 +98,16 @@ static struct audio_module *g_delegate_module;
 static void *g_delegate_handle;
 static struct device_context g_device;
 static struct stream_context *g_streams;
+static unsigned int g_closing_outputs;
+
+/* PCM ownership survives a failed write or standby. A successful native
+ * standby or completion of close_output_stream is the release boundary.
+ * The stream's io_lock covers all work on its delegate, including the
+ * complete series of expanded HDMI writes. The registry lock is never held
+ * while invoking a delegate. Only trylock a peer while holding our lock. */
+static pthread_mutex_t g_pcm_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_pcm_changed = PTHREAD_COND_INITIALIZER;
+static struct stream_context *g_pcm_owner;
 
 extern struct audio_module HAL_MODULE_INFO_SYM;
 
@@ -242,6 +262,142 @@ static struct stream_context *lock_stream_context(
     return context;
 }
 
+/* Called with the stream's io_lock. A late AudioFlinger standby for a
+ * stream we already parked must not turn off the new owner's route. */
+static int standby_locked(struct stream_context *context)
+{
+    if (context->parked)
+        return 0;
+
+    int result = context->delegate_standby(&context->stream->common);
+    context->standby_error = result > 0 ? -EIO : result;
+    if (!result)
+        context->parked = true;
+    return context->standby_error;
+}
+
+static void release_pcm(struct stream_context *context)
+{
+    pthread_mutex_lock(&g_pcm_lock);
+    if (g_pcm_owner == context) {
+        g_pcm_owner = NULL;
+        pthread_cond_broadcast(&g_pcm_changed);
+    }
+    pthread_mutex_unlock(&g_pcm_lock);
+}
+
+static int framefix_standby(struct audio_stream *stream)
+{
+    struct stream_context *context =
+            lock_stream_context((struct audio_stream_out *)stream);
+    if (context == NULL)
+        return -ENODEV;
+    int result = standby_locked(context);
+    if (!result)
+        release_pcm(context);
+    pthread_mutex_unlock(&context->io_lock);
+    return result;
+}
+
+/* AudioFlinger publishes an empty source list when the last track leaves.
+ * This permits requesting standby early. It never proves hardware idle. */
+static void source_count_locked(struct stream_context *context, size_t count)
+{
+    context->no_tracks = (count == 0);
+    if (context->no_tracks) {
+        pthread_mutex_lock(&g_pcm_lock);
+        pthread_cond_broadcast(&g_pcm_changed);
+        pthread_mutex_unlock(&g_pcm_lock);
+    }
+}
+
+static void framefix_metadata(struct audio_stream_out *stream,
+                              const struct source_metadata *metadata)
+{
+    struct stream_context *context = lock_stream_context(stream);
+    if (context == NULL)
+        return;
+    context->delegate_metadata(stream, metadata);
+    if (metadata != NULL)
+        source_count_locked(context, metadata->track_count);
+    pthread_mutex_unlock(&context->io_lock);
+}
+
+static void framefix_metadata_v7(struct audio_stream_out *stream,
+                                 const struct source_metadata_v7 *metadata)
+{
+    struct stream_context *context = lock_stream_context(stream);
+    if (context == NULL)
+        return;
+    context->delegate_metadata_v7(stream, metadata);
+    if (metadata != NULL)
+        source_count_locked(context, metadata->track_count);
+    pthread_mutex_unlock(&context->io_lock);
+}
+
+/* Neither a timer nor a change of policy device can release PCM 21. If a
+ * live peer still has tracks, wait at most one fitted 1024-frame period
+ * for its metadata/standby, then return backpressure without opening PCM. */
+static int claim_pcm_locked(struct stream_context *context)
+{
+    int result = 0;
+    struct timespec deadline = {0};
+    bool waited = false;
+
+    if (context->standby_error)
+        return context->standby_error;
+    /* Do not let a trailing buffer from a retired, empty mix reactivate it. */
+    if (context->parked && context->no_tracks)
+        return -EBUSY;
+    pthread_mutex_lock(&g_pcm_lock);
+    while (g_pcm_owner != NULL && g_pcm_owner != context) {
+        struct stream_context *peer = g_pcm_owner;
+        if (pthread_mutex_trylock(&peer->io_lock) == 0) {
+            if (peer->standby_error) {
+                result = peer->standby_error;
+                pthread_mutex_unlock(&peer->io_lock);
+                break;
+            }
+            if (peer->no_tracks && !context->no_tracks) {
+                /* No one can retire peer or enter its writer until we drop
+                 * its io_lock. No registry or PCM lock across standby. */
+                pthread_mutex_unlock(&g_pcm_lock);
+                result = standby_locked(peer);
+                pthread_mutex_lock(&g_pcm_lock);
+                pthread_mutex_unlock(&peer->io_lock);
+                break;
+            }
+            pthread_mutex_unlock(&peer->io_lock);
+        }
+        if (waited) {
+            result = -EBUSY;
+            break;
+        }
+        if (clock_gettime(CLOCK_MONOTONIC, &deadline)) {
+            result = -errno;
+            break;
+        }
+        deadline.tv_nsec += 1024L * 1000000L / 48;
+        if (deadline.tv_nsec >= 1000000000L) {
+            ++deadline.tv_sec;
+            deadline.tv_nsec -= 1000000000L;
+        }
+        waited = true;
+        int rc = pthread_cond_clockwait(&g_pcm_changed, &g_pcm_lock,
+                                        CLOCK_MONOTONIC, &deadline);
+        if (rc && rc != ETIMEDOUT) {
+            result = -rc;
+            break;
+        }
+    }
+    if (!result) {
+        g_pcm_owner = context;
+        context->parked = false;
+    }
+    pthread_mutex_unlock(&g_pcm_lock);
+    return result;
+}
+
 static ssize_t framefix_write(struct audio_stream_out *stream,
                               const void *buffer, size_t bytes)
 {
@@ -256,10 +412,18 @@ static ssize_t framefix_write(struct audio_stream_out *stream,
         result = 0;
         goto out;
     }
-    if (buffer == NULL || bytes % LOGICAL_FRAME_BYTES != 0) {
-        ALOGE("HDMI write refused: %zu bytes is not whole PCM16 stereo frames",
+    if (buffer == NULL || (context->hdmi && bytes % LOGICAL_FRAME_BYTES != 0)) {
+        ALOGE("Invalid primary/HDMI write buffer, bytes=%zu",
               bytes);
         result = -EINVAL;
+        goto out;
+    }
+
+    result = claim_pcm_locked(context);
+    if (result)
+        goto out;
+    if (!context->hdmi) {
+        result = context->delegate_write(stream, buffer, bytes);
         goto out;
     }
 
@@ -333,8 +497,9 @@ static uint32_t framefix_get_latency(const struct audio_stream_out *stream)
         return 0;
     if (context->delegate_get_latency != NULL) {
         latency = context->delegate_get_latency(stream);
-        latency = (latency + PHYSICAL_FRAMES_PER_LOGICAL_FRAME - 1U) /
-                PHYSICAL_FRAMES_PER_LOGICAL_FRAME;
+        if (context->hdmi)
+            latency = (latency + PHYSICAL_FRAMES_PER_LOGICAL_FRAME - 1U) /
+                    PHYSICAL_FRAMES_PER_LOGICAL_FRAME;
     }
     pthread_mutex_unlock(&context->io_lock);
     return latency;
@@ -350,7 +515,7 @@ static int framefix_get_render_position(const struct audio_stream_out *stream,
         return -ENODEV;
     if (context->delegate_get_render_position != NULL) {
         result = context->delegate_get_render_position(stream, dsp_frames);
-        if (result == 0 && dsp_frames != NULL)
+        if (context->hdmi && result == 0 && dsp_frames != NULL)
             *dsp_frames /= PHYSICAL_FRAMES_PER_LOGICAL_FRAME;
     } else {
         result = -ENOSYS;
@@ -371,7 +536,7 @@ static int framefix_get_presentation_position(
     if (context->delegate_get_presentation_position != NULL) {
         result = context->delegate_get_presentation_position(
                 stream, frames, timestamp);
-        if (result == 0 && frames != NULL)
+        if (context->hdmi && result == 0 && frames != NULL)
             *frames /= PHYSICAL_FRAMES_PER_LOGICAL_FRAME;
     } else {
         result = -ENOSYS;
@@ -390,37 +555,41 @@ static void destroy_unpublished_context(struct stream_context *context)
 }
 
 static int create_stream_context(struct audio_stream_out *stream,
+                                 bool hdmi, uint32_t version,
                                  struct stream_context **context_out)
 {
     struct stream_context *context;
-    size_t delegate_buffer_size;
+    size_t delegate_buffer_size = 0;
 
-    if (stream == NULL || stream->write == NULL ||
-        stream->common.get_buffer_size == NULL ||
-        stream->common.get_sample_rate == NULL ||
-        stream->common.get_channels == NULL ||
-        stream->common.get_format == NULL ||
-        stream->common.get_sample_rate(&stream->common) != 48000 ||
-        stream->common.get_channels(&stream->common) !=
-                AUDIO_CHANNEL_OUT_STEREO ||
-        stream->common.get_format(&stream->common) !=
-                AUDIO_FORMAT_PCM_16_BIT) {
+    if (stream == NULL || stream->write == NULL || stream->common.standby == NULL)
+        return -EINVAL;
+    if (hdmi && (stream->common.get_buffer_size == NULL ||
+                 stream->common.get_sample_rate == NULL ||
+                 stream->common.get_channels == NULL ||
+                 stream->common.get_format == NULL ||
+                 stream->common.get_sample_rate(&stream->common) != 48000 ||
+                 stream->common.get_channels(&stream->common) != AUDIO_CHANNEL_OUT_STEREO ||
+                 stream->common.get_format(&stream->common) != AUDIO_FORMAT_PCM_16_BIT)) {
         ALOGE("HDMI stream refused: delegate did not preserve PCM16/stereo/48 kHz");
         return -EINVAL;
     }
 
-    delegate_buffer_size = stream->common.get_buffer_size(&stream->common);
-    delegate_buffer_size -= delegate_buffer_size % EXPANDED_FRAME_BYTES;
-    if (delegate_buffer_size < EXPANDED_FRAME_BYTES) {
-        ALOGE("HDMI stream refused: invalid delegate buffer size");
-        return -EINVAL;
+    if (hdmi) {
+        delegate_buffer_size = stream->common.get_buffer_size(&stream->common);
+        delegate_buffer_size -= delegate_buffer_size % EXPANDED_FRAME_BYTES;
+        if (delegate_buffer_size < EXPANDED_FRAME_BYTES) {
+            ALOGE("HDMI stream refused: invalid delegate buffer size");
+            return -EINVAL;
+        }
     }
 
     context = calloc(1, sizeof(*context));
     if (context == NULL)
         return -ENOMEM;
-    context->scratch = malloc(delegate_buffer_size);
-    if (context->scratch == NULL) {
+    context->hdmi = hdmi;
+    if (hdmi)
+        context->scratch = malloc(delegate_buffer_size);
+    if (hdmi && context->scratch == NULL) {
         free(context);
         return -ENOMEM;
     }
@@ -432,6 +601,11 @@ static int create_stream_context(struct audio_stream_out *stream,
 
     context->stream = stream;
     context->delegate_write = stream->write;
+    context->delegate_standby = stream->common.standby;
+    if (version >= AUDIO_DEVICE_API_VERSION_3_2)
+        context->delegate_metadata_v7 = stream->update_source_metadata_v7;
+    else
+        context->delegate_metadata = stream->update_source_metadata;
     context->delegate_get_latency = stream->get_latency;
     context->delegate_get_render_position = stream->get_render_position;
     context->delegate_get_presentation_position =
@@ -463,16 +637,18 @@ static int framefix_open_output_stream(struct audio_hw_device *device,
     delegate_close = g_device.delegate_close_output_stream;
     pthread_mutex_unlock(&g_device_lock);
 
-    if ((devices & AUDIO_DEVICE_OUT_AUX_DIGITAL) == 0)
+    const bool hdmi = (devices & AUDIO_DEVICE_OUT_AUX_DIGITAL) != 0;
+    if (!hdmi && !(flags & AUDIO_OUTPUT_FLAG_PRIMARY))
         return delegate_open(device, handle, devices, flags, config,
                              stream_out, address);
 
-    if (devices != AUDIO_DEVICE_OUT_AUX_DIGITAL ||
-        flags != AUDIO_OUTPUT_FLAG_NONE || config == NULL ||
-        stream_out == NULL ||
+    if (config == NULL || stream_out == NULL)
+        return -EINVAL;
+    if (hdmi && (devices != AUDIO_DEVICE_OUT_AUX_DIGITAL ||
+        flags != AUDIO_OUTPUT_FLAG_NONE ||
         config->sample_rate != 48000 ||
         config->channel_mask != AUDIO_CHANNEL_OUT_STEREO ||
-        config->format != AUDIO_FORMAT_PCM_16_BIT) {
+        config->format != AUDIO_FORMAT_PCM_16_BIT)) {
         ALOGE("HDMI open refused: devices=%#llx flags=%#x rate=%u channels=%#x format=%#x",
               (unsigned long long)devices, (unsigned int)flags,
               config != NULL ? config->sample_rate : 0,
@@ -490,7 +666,7 @@ static int framefix_open_output_stream(struct audio_hw_device *device,
         return -EIO;
     }
 
-    result = create_stream_context(*stream_out, &context);
+    result = create_stream_context(*stream_out, hdmi, device->common.version, &context);
     if (result != 0) {
         delegate_close(device, *stream_out);
         *stream_out = NULL;
@@ -507,16 +683,21 @@ static int framefix_open_output_stream(struct audio_hw_device *device,
         }
         if (existing != NULL) {
             pthread_mutex_unlock(&g_streams_lock);
+            /* Closing an alias would release the live stream's hardware. */
             destroy_unpublished_context(context);
-            delegate_close(device, *stream_out);
             *stream_out = NULL;
-            ALOGE("HDMI open refused: delegate reused an active stream object");
+            ALOGE("Output open refused: delegate reused an active stream object");
             return -EBUSY;
         }
 
         context->next = g_streams;
         g_streams = context;
         (*stream_out)->write = framefix_write;
+        (*stream_out)->common.standby = framefix_standby;
+        if (context->delegate_metadata != NULL)
+            (*stream_out)->update_source_metadata = framefix_metadata;
+        if (context->delegate_metadata_v7 != NULL)
+            (*stream_out)->update_source_metadata_v7 = framefix_metadata_v7;
         if (context->delegate_get_latency != NULL)
             (*stream_out)->get_latency = framefix_get_latency;
         if (context->delegate_get_render_position != NULL)
@@ -527,8 +708,9 @@ static int framefix_open_output_stream(struct audio_hw_device *device,
     }
     pthread_mutex_unlock(&g_streams_lock);
 
-    ALOGI("HDMI stream armed: exact PCM16/stereo/48 kHz contract, buffer=%zu",
-          context->scratch_size);
+    if (hdmi)
+        ALOGI("HDMI stream armed: exact PCM16/stereo/48 kHz contract, buffer=%zu",
+              context->scratch_size);
     return 0;
 }
 
@@ -554,7 +736,13 @@ static void framefix_close_output_stream(struct audio_hw_device *device,
             context = *link;
             *link = context->next;
             pthread_mutex_lock(&context->io_lock);
+            ++g_closing_outputs;
             stream->write = context->delegate_write;
+            stream->common.standby = context->delegate_standby;
+            if (context->delegate_metadata != NULL)
+                stream->update_source_metadata = context->delegate_metadata;
+            if (context->delegate_metadata_v7 != NULL)
+                stream->update_source_metadata_v7 = context->delegate_metadata_v7;
             stream->get_latency = context->delegate_get_latency;
             stream->get_render_position = context->delegate_get_render_position;
             stream->get_presentation_position =
@@ -566,9 +754,14 @@ static void framefix_close_output_stream(struct audio_hw_device *device,
 
     delegate_close(device, stream);
     if (context != NULL) {
+        release_pcm(context);
         pthread_mutex_unlock(&context->io_lock);
+        if (context->hdmi)
+            ALOGI("HDMI frame-clock stream closed cleanly");
         destroy_unpublished_context(context);
-        ALOGI("HDMI frame-clock stream closed cleanly");
+        pthread_mutex_lock(&g_streams_lock);
+        --g_closing_outputs;
+        pthread_mutex_unlock(&g_streams_lock);
     }
 }
 
@@ -578,9 +771,9 @@ static int framefix_device_close(struct hw_device_t *hardware_device)
     device_close_fn delegate_close;
 
     pthread_mutex_lock(&g_streams_lock);
-    if (g_streams != NULL) {
+    if (g_streams != NULL || g_closing_outputs != 0) {
         pthread_mutex_unlock(&g_streams_lock);
-        ALOGE("primary audio close refused while corrected HDMI stream is active");
+        ALOGE("primary audio close refused while an output is active");
         return -EBUSY;
     }
     pthread_mutex_unlock(&g_streams_lock);

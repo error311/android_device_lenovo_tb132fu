@@ -23,3 +23,5 @@ allow init vendor_configs_file:file mounton;
 # Publish and retire fixed code-byte snapshots before class main.
 allow init tb132fu_vcodec_snapshot_file:dir create_dir_perms;
 allow init tb132fu_vcodec_snapshot_file:file create_file_perms;
+
+allow init sysfs_tb132fu_vibrant:file setattr;

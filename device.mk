@@ -159,6 +159,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
     debug.renderengine.backend=skiaglthreaded \
     ro.surface_flinger.supports_background_blur=1 \
     ro.surface_flinger.has_HDR_display=true \
+    ro.surface_flinger.has_wide_color_display=true \
     ro.build.ab_update=false \
     ro.virtual_ab.compression.enabled=false \
     ro.virtual_ab.enabled=false \

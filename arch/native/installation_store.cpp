@@ -465,7 +465,9 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
         std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> output(nullptr, EVP_MD_CTX_free);
         const bool verifyNow = readback == CloneReadback::VerifyNow;
         if (verifyNow) output.reset(EVP_MD_CTX_new());
-        std::unique_ptr<unsigned char[]> buffer(new (std::nothrow) unsigned char[262144]);
+        // Batch sequential SD I/O while checking cancellation and leases at each chunk.
+        constexpr size_t cloneChunkBytes = 1024 * 1024;
+        std::unique_ptr<unsigned char[]> buffer(new (std::nothrow) unsigned char[cloneChunkBytes]);
         if (!input || !buffer || EVP_DigestInit_ex(input.get(), EVP_sha256(), nullptr) != 1 ||
             (verifyNow && (!output || EVP_DigestInit_ex(output.get(), EVP_sha256(), nullptr) != 1))) {
             result.add("support-clone-digest-init", ENOMEM); break;
@@ -479,7 +481,7 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
             if (progress && !progress(offset, bytes, false, context)) {
                 result.add("support-clone-cancelled", ECANCELED); break;
             }
-            const size_t request = static_cast<size_t>(std::min<uint64_t>(262144, bytes - offset));
+            const size_t request = static_cast<size_t>(std::min<uint64_t>(cloneChunkBytes, bytes - offset));
             ssize_t count;
             do { count = pread(source.descriptor.get(), buffer.get(), request, static_cast<off_t>(offset)); }
             while (count < 0 && errno == EINTR);
@@ -506,7 +508,7 @@ ImageResult InstallationStore::cloneCurrent(int targetDescriptor, const std::str
             if (progress && !progress(offset, bytes, true, context)) {
                 result.add("support-clone-verify-cancelled", ECANCELED); break;
             }
-            const size_t request = static_cast<size_t>(std::min<uint64_t>(262144, bytes - offset));
+            const size_t request = static_cast<size_t>(std::min<uint64_t>(cloneChunkBytes, bytes - offset));
             ssize_t count;
             do { count = pread(stage.descriptor.get(), buffer.get(), request, static_cast<off_t>(offset)); }
             while (count < 0 && errno == EINTR);

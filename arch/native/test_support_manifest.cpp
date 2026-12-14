@@ -91,6 +91,18 @@ int main(int argc, char** argv) {
         const auto text = encode(value);
         reject(text, sign(key.get(), text));
     };
+    auto oversized = bytes;
+    oversized.resize(archboot::kMaxSupportDocumentBytes + 1, ' ');
+    reject(oversized, sign(key.get(), oversized));
+    if (root["sources"].size() == archboot::kMaxSupportSources) {
+        auto excess = root;
+        auto extra = root["sources"][0];
+        extra["image_build_id"] = "preview-20991231.1";
+        excess["sources"].append(extra);
+        const auto tooMany = encode(excess);
+        assert(tooMany.size() <= archboot::kMaxSupportDocumentBytes);
+        reject(tooMany, sign(key.get(), tooMany));
+    }
     reject(bytes + " ", sign(key.get(), bytes));
     auto damaged = sign(key.get(), bytes);
     damaged[0] ^= 1;

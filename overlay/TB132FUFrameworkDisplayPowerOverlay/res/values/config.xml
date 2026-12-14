@@ -32,6 +32,10 @@
          this runtime policy has no effect on Lenovo's powered-off charging path. -->
     <bool name="config_unplugTurnsOnScreen">true</bool>
 
+    <!-- Allow Android's media strategy to select a connected HDMI sink.
+         Respect an explicit output choice and normal disconnect routing. -->
+    <bool name="config_deprioritizeHdmiAudioDefault">false</bool>
+
     <!-- Use the compositor's normal ColorLayer alpha fade on the retained
          Mali display stack. The screenshot-based warm/cool effect performs
          EGL buffer dequeues on the display-power handler; a stalled release
@@ -93,6 +97,29 @@
         <item>420</item>
         <item>490</item>
     </array>
+
+    <!-- ColorDisplayService modes and their corresponding composition spaces.
+         Managed and Native explicitly clear any previous SDR space override.
+         The two device choices select managed composition in the requested
+         space without passing a vendor render intent to the legacy composer. -->
+    <integer-array name="config_availableColorModes">
+        <item>0</item>   <!-- Managed -->
+        <item>2</item>   <!-- Native -->
+        <item>256</item> <!-- sRGB -->
+        <item>257</item> <!-- Display P3 -->
+    </integer-array>
+    <integer-array name="config_displayCompositionColorModes">
+        <item>0</item>
+        <item>2</item>
+        <item>256</item>
+        <item>257</item>
+    </integer-array>
+    <integer-array name="config_displayCompositionColorSpaces">
+        <item>0</item>
+        <item>0</item>
+        <item>7</item>
+        <item>9</item>
+    </integer-array>
 
     <!-- The panel exposes physical 60 and 120 Hz modes. Keep the default
          render vote wide enough to admit 120 Hz; Android 17 intersects this

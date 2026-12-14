@@ -46,8 +46,11 @@ $(call inherit-product, device/lenovo/tb132fu/tb132fu-themepicker.mk)
 # conventional privileged product app and omit only the unusable wrapper.
 PRODUCT_PACKAGES += PrebuiltGmsCoreVicDirect
 
+# The presigned Google printer recommendation app replaces the AOSP app
+# without inheriting its revocable local network permission.
 PRODUCT_COPY_FILES += \
     vendor/pixel/gms/common/tb132fu-compat/default-permissions-tb132fu-gms.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/default-permissions/default-permissions-tb132fu-gms.xml \
+    device/lenovo/tb132fu/permissions/default-permissions-tb132fu-print.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/default-permissions/default-permissions-tb132fu-print.xml \
     device/lenovo/tb132fu/prebuilt/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
 
 # The generated Pixel prebuilts intentionally live under vendor/pixel while
