@@ -265,8 +265,13 @@ public final class MainActivity extends Activity {
             if (supportPending) {
                 label(card, "Arch support update", 20, primaryText, true);
                 label(card, install.supportProblem, 16, secondaryText, false);
-                if (install.supportCanResume) button(card, "Continue support update", true,
-                        () -> startSupportMaintenance(install, InstallArchService.SUPPORT_RESUME));
+                if (state.kernelCompatible && ArchUpdateReminder.canFinish(install)) {
+                    button(card, "Finish verification", true,
+                            () -> beginOperation(InstallArchService.finishIntent(this, install)));
+                } else if (install.supportCanResume) {
+                    button(card, "Continue support update", true,
+                            () -> startSupportMaintenance(install, InstallArchService.SUPPORT_RESUME));
+                }
                 button(card, "Cancel support update…", false, () -> new AlertDialog.Builder(this)
                         .setTitle("Keep the original Arch install?")
                         .setMessage("Cancel this update and remove its temporary copy. Your original Arch accounts, apps and files are kept.")
@@ -450,8 +455,11 @@ public final class MainActivity extends Activity {
         final ArchSupportUpdate chosen = support;
         if (chosen == null) { message("Check for the matching support update first."); return; }
         new AlertDialog.Builder(this).setTitle("Update Arch support?")
-                .setMessage("Keep your Arch accounts, apps and files. The update uses a temporary copy on the SD card (" +
-                        size(install.supportTemporaryBytes) + ").\n\nThe tablet will restart to apply the update and return to Android. Open Boot Arch afterward to finish verification.")
+                .setMessage("Download " + Formatter.formatShortFileSize(this, chosen.downloadBytes) +
+                        " of tablet support files. Your Arch accounts, apps and files will be kept.\n\n" +
+                        "The update needs " + size(install.supportTemporaryBytes) +
+                        " of temporary SD space for a working copy. This space is released after verification.\n\n" +
+                        "The tablet will restart and return to Android. Tap Finish verification in Boot Arch or its notification.")
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Update and restart", (dialog, which) -> {
                     Intent intent = operationIntent(install, InstallArchService.SUPPORT_UPDATE);

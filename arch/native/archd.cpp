@@ -8,6 +8,7 @@
 #include "package_stream.h"
 #include "process.h"
 #include "support_manifest.h"
+#include "support_finish.h"
 #include "support_request.h"
 #include "support_store.h"
 #include "compatibility.h"
@@ -795,17 +796,34 @@ class ArchBoot final : public BnArchBootService {
         }
         finishJob(errors, errors.ok() ? "Ready to restart and apply the verified Arch support update." : "");
     }
-    unique_fd supportDirectory(const StorageContext& context, const std::string& token) const {
+    unique_fd supportDirectory(int media, const std::string& token) const {
         if (!archboot::validNonce(token)) return {};
-        unique_fd arch = childDirectory(context.media.get(), "arch", false, 0755);
+        unique_fd arch = childDirectory(media, "arch", false, 0755);
         unique_fd board = arch.ok() ? childDirectory(arch.get(), "tb132fu", false, 0755) : unique_fd{};
         unique_fd updates = board.ok() ? childDirectory(board.get(), "updates", false, 0755) : unique_fd{};
         return updates.ok() ? childDirectory(updates.get(), token, false, 0755) : unique_fd{};
     }
+    bool readyForVerification(int media, const archboot::SupportUpdateJournal& journal) const {
+        if (journal.phase != "requested" || journal.targetImage != kKernelImage) return false;
+        unique_fd arch = childDirectory(media, "arch", false, 0755);
+        unique_fd board = arch.ok() ? childDirectory(arch.get(), "tb132fu", false, 0755) : unique_fd{};
+        unique_fd boot = board.ok() ? childDirectory(board.get(), "boot", false, 0755) : unique_fd{};
+        unique_fd update = supportDirectory(media, journal.operation);
+        if (!boot.ok() || !update.ok()) return false;
+        archboot::SupportRequest queued;
+        bool pending = false;
+        std::string retired, saved;
+        Json::Value status;
+        return archboot::readSupportRequest(boot.get(), kKernelImage, &queued, &pending).ok() &&
+            !pending &&
+            readSmallAt(boot.get(), ("support-consumed-" + journal.operation).c_str(), 4096, &retired, false) &&
+            readSmallAt(update.get(), "result.json", 16384, &saved, false) && parseObject(saved, &status) &&
+            archboot::supportFinishReady(journal, kKernelImage, kGeneration, pending, retired, status);
+    }
     bool supportAssets(const StorageContext& context, const archboot::SupportUpdateJournal& journal,
                         const archboot::SupportManifest& manifest, const std::string& document,
                         const std::vector<uint8_t>& signature, archboot::ImageResult* errors) const {
-        unique_fd update = supportDirectory(context, journal.operation);
+        unique_fd update = supportDirectory(context.media.get(), journal.operation);
         std::string text, proof, metadata;
         if (!update.ok() || !readSmallAt(update.get(), "manifest.json", kMaxSupportDocumentBytes, &text, false) ||
             !readSmallAt(update.get(), "manifest.json.sig", 16384, &proof, false) ||
@@ -834,7 +852,8 @@ class ArchBoot final : public BnArchBootService {
     }
     void resumeSupportWorker(StorageContext context, archboot::SupportUpdateJournal journal,
                               archboot::SupportManifest manifest, std::string document,
-                              std::vector<uint8_t> signature, bool cancelling) {
+                              std::vector<uint8_t> signature, archboot::ContinueSupport action) {
+        const bool cancelling = action == archboot::ContinueSupport::Cancel;
         archboot::SupportUpdateStore updates(context.images.get(), context.state.get(),
                                              context.mount.uuid, context.card, kRootUuid);
         auto work = [&]() -> archboot::ImageResult {
@@ -857,32 +876,11 @@ class ArchBoot final : public BnArchBootService {
                 progress("Keeping your original Arch installation");
                 return updates.cancel(&journal);
             }
-            if (!supportKernelCompatible() || journal.targetImage != manifest.kernelImage) {
+            if (!supportKernelCompatible() || journal.targetImage != manifest.kernelImage ||
+                journal.targetImage != kKernelImage) {
                 errors.add("support-resume-kernel", ESTALE); return errors;
             }
-            bool consumed = false;
-            std::string retired;
-            if (readSmallAt(boot.get(), ("support-consumed-" + journal.operation).c_str(), 4096, &retired, false)) {
-                archboot::SupportRequest expected{kKernelImage, journal.manifestSha256, journal.originalSha256,
-                    context.mount.uuid, context.card, journal.parentId, journal.operation, kGeneration};
-                consumed = retired == archboot::supportRequestDocument(expected);
-                if (!consumed) {
-                    expected.schemaVersion = archboot::kSupportRequestVerifyBeforeMaintenanceWrites;
-                    consumed = retired == archboot::supportRequestDocument(expected);
-                }
-                if (!consumed) { errors.add("support-retired-request-context", ESTALE); return errors; }
-            }
-            if (journal.phase == "handoff" || consumed) {
-                if (pending) { errors.add("support-consumed-and-pending", ESTALE); return errors; }
-                unique_fd update = supportDirectory(context, journal.operation);
-                std::string saved;
-                Json::Value status;
-                if (journal.phase != "handoff" && update.ok() &&
-                    readSmallAt(update.get(), "result.json", 16384, &saved, false) && parseObject(saved, &status) &&
-                    status["operation"] == journal.operation && status["manifest_sha256"] == journal.manifestSha256 &&
-                    status["status"] == "FAILED_ORIGINAL_RETAINED") {
-                    errors.add("support-previous-package-step-failed", EIO); return errors;
-                }
+            auto publish = [&]() {
                 {
                     std::lock_guard<std::mutex> guard(lock_);
                     operation_.kind = "support_finish";
@@ -894,6 +892,35 @@ class ArchBoot final : public BnArchBootService {
                         static_cast<ArchBoot*>(context)->progress(
                             "Verifying your original Arch copy", done, total);
                     }, this);
+            };
+            // A notification may outlive its card or transaction. It may
+            // finish an existing update, never re-arm maintenance.
+            if (action == archboot::ContinueSupport::FinishOnly) {
+                if (pending || !readyForVerification(context.media.get(), journal) ||
+                    !noBootRequest(context) || !sameMedia(context)) {
+                    errors.add("support-verification-not-ready", ESTALE);
+                    return errors;
+                }
+                return publish();
+            }
+            bool consumed = false;
+            std::string retired;
+            if (readSmallAt(boot.get(), ("support-consumed-" + journal.operation).c_str(), 4096, &retired, false)) {
+                consumed = archboot::consumedSupportMatches(journal, kGeneration, retired);
+                if (!consumed) { errors.add("support-retired-request-context", ESTALE); return errors; }
+            }
+            if (journal.phase == "handoff" || consumed) {
+                if (pending) { errors.add("support-consumed-and-pending", ESTALE); return errors; }
+                unique_fd update = supportDirectory(context.media.get(), journal.operation);
+                std::string saved;
+                Json::Value status;
+                if (journal.phase != "handoff" && update.ok() &&
+                    readSmallAt(update.get(), "result.json", 16384, &saved, false) && parseObject(saved, &status) &&
+                    status["operation"] == journal.operation && status["manifest_sha256"] == journal.manifestSha256 &&
+                    status["status"] == "FAILED_ORIGINAL_RETAINED") {
+                    errors.add("support-previous-package-step-failed", EIO); return errors;
+                }
+                return publish();
             }
             if (journal.phase != "prepared" && journal.phase != "requested") {
                 errors.add("support-resume-phase", EBUSY); return errors;
@@ -1092,6 +1119,17 @@ public:
 
     Status resumeSupport(const std::string& uuid, const std::string& selected,
                           const std::string& operation, std::string* result) override {
+        return continueSupport(uuid, selected, operation, archboot::ContinueSupport::Resume, result);
+    }
+
+    Status finishSupport(const std::string& uuid, const std::string& selected,
+                         const std::string& operation, std::string* result) override {
+        return continueSupport(uuid, selected, operation, archboot::ContinueSupport::FinishOnly, result);
+    }
+
+    Status continueSupport(const std::string& uuid, const std::string& selected,
+                           const std::string& operation, archboot::ContinueSupport action,
+                           std::string* result) {
         if (!authorized()) return denied();
         std::lock_guard<std::mutex> guard(lock_);
         if (operation_.running || !archboot::validNonce(operation)) return failure("Wait for the current Arch operation.");
@@ -1102,6 +1140,9 @@ public:
         if (!updates.read(&journal, &exists).ok() || !exists || journal.operation != operation ||
             !archboot::SupportUpdateStore::active(journal) || journal.phase == "copying" || journal.phase == "conflict")
             return failure("This update cannot continue. Check its status and keep the original installation.");
+        if (action == archboot::ContinueSupport::FinishOnly &&
+            !readyForVerification(context.media.get(), journal))
+            return failure("Verification is no longer ready. Open Boot Arch to check the update.");
         archboot::SupportManifest manifest; std::string document; std::vector<uint8_t> signature;
         if (!loadSupport(journal.manifestSha256, &manifest, &document, &signature))
             return failure("The saved update metadata is unavailable. Check for the matching update again.");
@@ -1109,7 +1150,7 @@ public:
         if (!startOperation(uuid, "support_finish", &token)) return failure("Another Arch operation is running.");
         operation_.canCancel = false;
         worker_ = std::thread(&ArchBoot::resumeSupportWorker, this, std::move(context), journal,
-            std::move(manifest), std::move(document), std::move(signature), false);
+            std::move(manifest), std::move(document), std::move(signature), action);
         *result = token;
         return Status::ok();
     }
@@ -1129,7 +1170,7 @@ public:
         if (!startOperation(uuid, "support_cancel", &token)) return failure("Another Arch operation is running.");
         operation_.canCancel = false;
         worker_ = std::thread(&ArchBoot::resumeSupportWorker, this, std::move(context), journal,
-            archboot::SupportManifest{}, std::string{}, std::vector<uint8_t>{}, true);
+            archboot::SupportManifest{}, std::string{}, std::vector<uint8_t>{}, archboot::ContinueSupport::Cancel);
         *result = token;
         return Status::ok();
     }
@@ -1289,6 +1330,7 @@ public:
             unique_fd image = openImage(mount, &identity);
             archboot::ImageDetails details;
             bool inspectedImage = false;
+            bool bootSelectionClear = false;
             if (image.ok()) {
                 install.installed = true;
                 install.imageBytes = identity.st_size;
@@ -1304,7 +1346,7 @@ public:
                     if (parseObject(details.installationDocument, &marker) && marker["id"].isString() &&
                         archboot::validNonce(marker["id"].asString())) install.installedId = marker["id"].asString();
                     if (!archboot::imageSupportMatches(details, kKernelImage, kKernelBuildId))
-                        install.problem = "Reinstall a preview image that matches this Pure Pixel kernel. Back up Arch files first.";
+                        install.problem = "This installation needs support for the current kernel. Check for an Arch support update first.";
                 } else {
                     install.problem = "This Arch image could not be checked. Its files have been left unchanged.";
                 }
@@ -1321,7 +1363,11 @@ public:
                             install.requestPending = true;
                             install.pendingNonce = saved.output.substr(prefix.size(), 32);
                         } else install.problem = "The saved boot choice is incompatible.";
-                    } else if (saved.code != 3 || saved.captureError) install.problem = "The saved boot choice could not be checked.";
+                    } else if (saved.code != 3 || saved.captureError || saved.spawnError || saved.waitError) {
+                        install.problem = "The saved boot choice could not be checked.";
+                    } else {
+                        bootSelectionClear = true;
+                    }
                 }
             }
             unique_fd state = card.empty() ? unique_fd{} : privateDirectory("cards", mount.uuid, false);
@@ -1346,8 +1392,14 @@ public:
                     install.supportOperation = update.operation;
                     install.supportPhase = update.phase;
                     install.supportCanResume = update.phase == "prepared" || update.phase == "requested" || update.phase == "handoff";
+                    install.supportReadyToFinish = result->kernelCompatible && bootSelectionClear &&
+                        install.managed && install.installedId == update.parentId &&
+                        install.buildId == update.imageBuild && install.imageBytes > 0 &&
+                        static_cast<uint64_t>(install.imageBytes) == update.bytes &&
+                        readyForVerification(media.get(), update);
                     install.supportProblem = update.phase == "conflict" ?
                         "The original Arch install changed. Both copies have been kept." :
+                        install.supportReadyToFinish ? "Finish verification before booting Arch." :
                         "An Arch support update is pending. Continue or cancel it before booting.";
                     install.problem = install.supportProblem;
                     if (exists && journal.operation == update.operation) install.interruptedOperation.clear();
@@ -1383,7 +1435,7 @@ public:
             archboot::ImageDetails details;
             const auto inspected = archboot::inspectBootImageDetails(image.get(), before.st_size, kRootUuid, &details);
             if (!inspected.ok() || !archboot::imageSupportMatches(details, kKernelImage, kKernelBuildId))
-                return failure("Reinstall a preview image that matches this Pure Pixel kernel. Back up Arch files first.");
+                return failure("Arch support could not be verified for this kernel. Check for an Arch support update first.");
             const std::string card = volumeIdentity(mount);
             if (card.empty()) return failure("The SD card identity could not be checked.");
             unique_fd state = privateDirectory("cards", uuid, false);

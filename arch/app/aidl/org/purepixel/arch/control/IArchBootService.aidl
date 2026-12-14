@@ -33,4 +33,7 @@ interface IArchBootService {
             @utf8InCpp String operationId);
     ParcelFileDescriptor openSupportManifestInput();
     ArchSupportUpdate checkSupportManifest(in ParcelFileDescriptor document, in byte[] signature);
+    /** Never queues a support request, downloads packages or initiates a reboot. */
+    @utf8InCpp String finishSupport(@utf8InCpp String volumeUuid, @utf8InCpp String selectionId,
+            @utf8InCpp String operationId);
 }

@@ -5,12 +5,15 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.UserHandle;
+import android.os.UserManager;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
@@ -22,6 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
 import org.purepixel.arch.control.ArchCatalog;
+import org.purepixel.arch.control.ArchInstall;
 import org.purepixel.arch.control.ArchOperation;
 import org.purepixel.arch.control.ArchRelease;
 import org.purepixel.arch.control.ArchState;
@@ -38,12 +42,22 @@ public final class InstallArchService extends Service {
     static final String CANCEL = "org.purepixel.arch.CANCEL_OPERATION";
     static final String SUPPORT_UPDATE = "org.purepixel.arch.SUPPORT_UPDATE";
     static final String SUPPORT_RESUME = "org.purepixel.arch.SUPPORT_RESUME";
+    static final String SUPPORT_FINISH = "org.purepixel.arch.SUPPORT_FINISH";
     static final String SUPPORT_CANCEL = "org.purepixel.arch.SUPPORT_CANCEL";
     static final String VOLUME = "volume", SELECTION = "selection", BUILD = "build", SIZE = "size";
     static final String INSTALLED = "installed", OPERATION = "operation";
     static final String MANIFEST = "manifest";
     private static final String CHANNEL = "arch_installation";
     private static final int NOTICE = 10;
+
+    static Intent finishIntent(Context context, ArchInstall install) {
+        return new Intent(context, InstallArchService.class)
+                .setAction(SUPPORT_FINISH)
+                .setIdentifier(install.selectionId + "/" + install.supportOperation)
+                .putExtra(VOLUME, install.volumeUuid)
+                .putExtra(SELECTION, install.selectionId)
+                .putExtra(OPERATION, install.supportOperation);
+    }
 
     static final class Snapshot {
         final boolean running, canCancel;
@@ -92,7 +106,7 @@ public final class InstallArchService extends Service {
         if (!running.compareAndSet(false, true)) return START_NOT_STICKY;
         notifications.cancel(ArchUpdateReminder.NOTICE);
         cancelled.set(false); nativeId = "";
-        update("Preparing", 0, 0, true);
+        update("Preparing", 0, 0, !SUPPORT_FINISH.equals(intent.getAction()));
         worker.execute(() -> execute(intent));
         return START_NOT_STICKY;
     }
@@ -108,6 +122,7 @@ public final class InstallArchService extends Service {
             hold.acquire();
             IArchBootService backend = ArchControl.connect();
             String action = intent.getAction();
+            final boolean finishOnly = SUPPORT_FINISH.equals(action);
             String volume = intent.getStringExtra(VOLUME);
             String selected = intent.getStringExtra(SELECTION);
             String installed = intent.getStringExtra(INSTALLED);
@@ -128,6 +143,13 @@ public final class InstallArchService extends Service {
                 }
                 submitted = true;
                 nativeId = backend.updateSupport(volume, selected, support.manifestId, installed);
+            } else if (finishOnly) {
+                String operation = intent.getStringExtra(OPERATION);
+                if (UserHandle.myUserId() != 0 || !getSystemService(UserManager.class).isUserUnlocked() ||
+                        operation == null || !operation.matches("[0-9a-f]{32}"))
+                    throw new IOException("Unlock the tablet and check the update in Boot Arch.");
+                submitted = true;
+                nativeId = backend.finishSupport(volume, selected, operation);
             } else if (SUPPORT_RESUME.equals(action)) {
                 submitted = true; nativeId = backend.resumeSupport(volume, selected, intent.getStringExtra(OPERATION));
             } else if (SUPPORT_CANCEL.equals(action)) {
@@ -155,10 +177,12 @@ public final class InstallArchService extends Service {
                 ArchState state = backend.getState();
                 ArchOperation operation = state.operation;
                 if (operation == null || !nativeId.equals(operation.id)) throw new IOException("The Arch operation changed. Refresh its status.");
+                if (finishOnly && !"support_finish".equals(operation.kind))
+                    throw new IOException("Verification is unavailable. Open Boot Arch to check the update.");
                 if (!operation.running) {
                     problem = operation.problem == null ? "" : operation.problem;
                     success = operation.successful;
-                    restart = success && "support_prepare".equals(operation.kind) && !cancelled.get();
+                    restart = !finishOnly && success && "support_prepare".equals(operation.kind) && !cancelled.get();
                     break;
                 }
                 if (cancelled.get() && operation.canCancel && !cancellationSent) {

@@ -22,4 +22,6 @@ parcelable ArchInstall {
     @utf8InCpp String supportPhase;
     boolean supportCanResume;
     @utf8InCpp String supportProblem;
+    /** Only the already completed maintenance step can be verified directly. */
+    boolean supportReadyToFinish = false;
 }

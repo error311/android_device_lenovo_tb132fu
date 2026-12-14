@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Icon;
 import android.os.UserHandle;
 import android.util.Log;
 import java.util.concurrent.ExecutorService;
@@ -19,7 +20,7 @@ import java.util.concurrent.Executors;
 import org.purepixel.arch.control.ArchInstall;
 import org.purepixel.arch.control.ArchState;
 
-/** Read-only reminder. It never starts, resumes, cancels or reboots an update. */
+/** Posting a reminder is read-only. Only an explicit user tap can request verification. */
 public final class ArchUpdateReminder extends JobService {
     private static final int JOB = 21;
     static final int NOTICE = 11;
@@ -74,29 +75,55 @@ public final class ArchUpdateReminder extends JobService {
         super.onDestroy();
     }
 
+    static boolean canFinish(ArchInstall install) {
+        return install != null && install.installed && install.managed && !install.requestPending &&
+                install.supportCanResume && install.supportReadyToFinish &&
+                "requested".equals(install.supportPhase) &&
+                install.volumeUuid != null && install.volumeUuid.matches("[0-9A-F]{4}-[0-9A-F]{4}") &&
+                install.selectionId != null && install.selectionId.matches("[0-9a-f]{64}") &&
+                install.supportOperation != null && install.supportOperation.matches("[0-9a-f]{32}");
+    }
+
+    private static Notification.Action finishAction(Context context, ArchInstall install) {
+        Intent intent = InstallArchService.finishIntent(context, install);
+        PendingIntent verify = PendingIntent.getForegroundService(context, NOTICE, intent,
+                PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder((Icon) null, "Finish verification", verify)
+                .setAuthenticationRequired(true).build();
+    }
+
     static void refresh(Context context, ArchState state) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (state == null || UserHandle.myUserId() != 0) return;
-        boolean pending = false;
+        int pending = 0;
+        ArchInstall candidate = null;
         if (state.operation == null || !state.operation.running) {
             if (state.installs != null) for (ArchInstall install : state.installs) {
-                if (install.supportCanResume && install.supportOperation != null &&
+                if (install != null && install.supportCanResume && install.supportOperation != null &&
                         !install.supportOperation.isEmpty()) {
-                    pending = true;
-                    break;
+                    pending++;
+                    candidate = install;
                 }
             }
         }
-        if (!pending) { manager.cancel(NOTICE); return; }
+        if (pending == 0) { manager.cancel(NOTICE); return; }
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,
                 "Arch setup and updates", NotificationManager.IMPORTANCE_LOW));
         PendingIntent content = PendingIntent.getActivity(context, 0,
                 new Intent(context, MainActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        post(context, NOTICE, new Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_arch).setContentTitle("Continue Arch update")
-                .setContentText("Open Boot Arch to finish the pending update.")
-                .setContentIntent(content).setAutoCancel(true).setOnlyAlertOnce(true).build());
+        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_arch).setContentIntent(content)
+                .setAutoCancel(true).setOnlyAlertOnce(true);
+        if (pending == 1 && state.kernelCompatible && canFinish(candidate)) {
+            builder.setContentTitle("Arch update ready to verify")
+                    .setContentText("Finish here or open Boot Arch. Keep the SD card inserted.")
+                    .addAction(finishAction(context, candidate));
+        } else {
+            builder.setContentTitle("Continue Arch update")
+                    .setContentText("Open Boot Arch to check the pending update.");
+        }
+        post(context, NOTICE, builder.build());
     }
 
     static void post(Context context, int id, Notification notification) {
