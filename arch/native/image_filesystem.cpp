@@ -17,6 +17,7 @@ extern "C" {
 #include <limits>
 #include <linux/memfd.h>
 #include <memory>
+#include <new>
 #include <set>
 #include <sstream>
 #include <sys/syscall.h>
@@ -319,7 +320,7 @@ bool verifyPackageVersion(ext2_filsys fs, const SupportPackage& package,
 
 bool hashRegularFile(int descriptor, uint64_t bytes, std::string* digest,
                      ImageResult* result, const char* operation, int index,
-                     HashProgress progress, void* progressContext) {
+                     HashProgress progress, void* progressContext, HashRead readMode) {
     struct stat before{}, after{};
     if (fstat(descriptor, &before)) { result->add(operation, errno, index); return false; }
     if (!S_ISREG(before.st_mode) || before.st_nlink != 1 || before.st_size < 0 ||
@@ -330,16 +331,24 @@ bool hashRegularFile(int descriptor, uint64_t bytes, std::string* digest,
     if (!context || EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) != 1) {
         result->add(operation, ENOMEM, index); return false;
     }
-    std::array<unsigned char, 65536> buffer{};
+    // Batch sequential SD reads for the installed disk. Memory pressure can
+    // reduce the batch size without changing the bytes or the hash checks.
+    constexpr size_t imageChunk = 1024 * 1024;
+    std::array<unsigned char, 65536> small{};
+    std::unique_ptr<unsigned char[]> large;
+    if (readMode == HashRead::WholeImage && bytes >= imageChunk)
+        large.reset(new (std::nothrow) unsigned char[imageChunk]);
+    auto* const buffer = large ? large.get() : small.data();
+    const size_t capacity = large ? imageChunk : small.size();
     uint64_t offset = 0;
     uint64_t reported = 0;
     if (progress) progress(0, bytes, progressContext);
     while (offset < bytes) {
-        const auto count = pread(descriptor, buffer.data(),
-            static_cast<size_t>(std::min<uint64_t>(buffer.size(), bytes - offset)), static_cast<off_t>(offset));
+        const auto count = pread(descriptor, buffer,
+            static_cast<size_t>(std::min<uint64_t>(capacity, bytes - offset)), static_cast<off_t>(offset));
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) { result->add(operation, count < 0 ? errno : EIO, index); return false; }
-        if (EVP_DigestUpdate(context.get(), buffer.data(), static_cast<size_t>(count)) != 1) {
+        if (EVP_DigestUpdate(context.get(), buffer, static_cast<size_t>(count)) != 1) {
             result->add(operation, EIO, index); return false;
         }
         offset += static_cast<uint64_t>(count);

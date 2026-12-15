@@ -57,9 +57,11 @@ struct ImageDetails {
 
 // Observation only: progress cannot cancel or approve a namespace transaction.
 using HashProgress = void (*)(uint64_t done, uint64_t total, void* context) noexcept;
+enum class HashRead { Default, WholeImage };
 bool hashRegularFile(int descriptor, uint64_t bytes, std::string* digest,
                      ImageResult* result, const char* operation, int index = -1,
-                     HashProgress progress = nullptr, void* progressContext = nullptr);
+                     HashProgress progress = nullptr, void* progressContext = nullptr,
+                     HashRead readMode = HashRead::Default);
 ImageResult inspectImageFilesystem(int descriptor, uint64_t bytes, const std::string& uuid);
 ImageResult inspectImageDetails(int descriptor, uint64_t bytes, const std::string& uuid,
                                 ImageDetails* details);

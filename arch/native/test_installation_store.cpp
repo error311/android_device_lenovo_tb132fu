@@ -14,6 +14,7 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 namespace fs = std::filesystem;
 namespace {
@@ -144,6 +145,36 @@ int main(int argc, char** argv) {
     assert(argc == 3 || ((argc == 4 || argc == 5) && std::string(argv[3]) == "--support"));
     const fs::path base = argv[1]; templateImage = argv[2];
     unsigned passed = 0;
+    {
+        // Include a non-aligned final read, then change the very last byte.
+        Fixture f(base, "whole-image-hash");
+        constexpr uint64_t bytes = 8 * 1024 * 1024 + 4097;
+        const int fd = openat(f.images, "sample", O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+        assert(fd >= 0 && pwrite(fd, "K", 1, bytes - 1) == 1);
+        const auto expected = hashImage(f.images, "sample");
+        assert(expected == "e2ca646edb840a85522912fa1a0aa6a8645bc1c03749a60ca5f1716a621b7445");
+        auto check = [&] {
+            std::vector<uint64_t> progress;
+            progress.reserve(3);
+            archboot::ImageResult result;
+            std::string digest;
+            assert(archboot::hashRegularFile(fd, bytes, &digest, &result, "image-test", -1,
+                [](uint64_t done, uint64_t total, void* value) noexcept {
+                    assert(total == bytes);
+                    static_cast<std::vector<uint64_t>*>(value)->push_back(done);
+                }, &progress, archboot::HashRead::WholeImage));
+            good(result);
+            assert(progress == std::vector<uint64_t>({0, 8 * 1024 * 1024, bytes}));
+            assert(lseek(fd, 0, SEEK_CUR) == 0);
+            return digest;
+        };
+        assert(check() == expected);
+        assert(pwrite(fd, "L", 1, bytes - 1) == 1);
+        const auto changed = check();
+        assert(changed != expected && changed == hashImage(f.images, "sample"));
+        assert(close(fd) == 0);
+        ++passed;
+    }
     {
         Fixture f(base, "normal"); f.old(); auto s = f.store(); archboot::InstallationJournal j;
         good(s.begin("reinstall", kNew, kOld, kBuild, kBytes, &j)); f.fill(s, j); good(s.commit(&j));

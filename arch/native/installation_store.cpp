@@ -591,7 +591,7 @@ ImageResult InstallationStore::commit(InstallationJournal* journal,
         std::string actual;
         if (!hashRegularFile(root.descriptor.get(), static_cast<uint64_t>(root.identity.st_size),
                               &actual, &result, "support-original-recheck", -1,
-                              progress, progressContext) || !leases.check()) return result;
+                              progress, progressContext, HashRead::WholeImage) || !leases.check()) return result;
         if (actual != expectedOriginalSha256) {
             result.add("support-original-modified", ESTALE); return result;
         }
@@ -1093,7 +1093,8 @@ ImageResult SupportUpdateStore::cancel(SupportUpdateJournal* journal) const {
         if (!journal->originalSha256.empty()) {
             std::string actual;
             if (!hashRegularFile(original.descriptor.get(), journal->bytes, &actual,
-                                   &result, "support-cancel-source-hash") || !leases.check()) break;
+                                   &result, "support-cancel-source-hash", -1, nullptr, nullptr,
+                                   HashRead::WholeImage) || !leases.check()) break;
             if (actual != journal->originalSha256) {
                 result.add("support-cancel-source-changed", ESTALE); break;
             }
