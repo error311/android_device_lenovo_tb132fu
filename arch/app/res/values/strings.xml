@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Boot Arch</string>
-    <string name="intro">Run Arch Linux from your SD card. Restarting Arch returns to Android.</string>
+    <string name="intro">Boot from your SD card. Restart to return to Android.</string>
     <string name="refresh">Refresh</string>
     <string name="boot_arch">Restart in Arch Linux</string>
     <string name="cancel_boot">Cancel next Arch boot</string>
@@ -16,12 +16,11 @@
     <string name="updates_title">Updates</string>
     <string name="check_updates">Check for updates</string>
     <string name="checking_updates">Checking for updates…</string>
-    <string name="updates_description">Check for compatible Arch support updates and clean images.</string>
+    <string name="updates_description">Check for tablet support updates and new Arch images.</string>
     <string name="updates_incomplete">The update check could not finish. Previously verified download information is still available.</string>
     <string name="updates_pending">An Arch support update is pending. Continue or cancel it using the SD card controls.</string>
     <string name="updates_available">An Arch support update is available. Your accounts, apps and files can be kept.</string>
     <string name="updates_current">Arch support is up to date.</string>
     <string name="updates_refreshed">Download information is up to date. Choose a compatible image or check your SD card status.</string>
-    <string name="clean_image_notice">A clean image is for a new installation or a full reinstall. Reinstalling erases Arch data; support updates keep it.</string>
-    <string name="help_message">Boot Arch %1$s\n\nRun Arch from your SD card for one boot. A normal Arch restart returns to Android; GNOME also provides Restart into Pure Pixel.\n\nOpen apps in GNOME: swipe up with three fingers, then swipe up again for the app grid. With a keyboard, press the Windows/Super key and search for an app.\n\nShared files: Arch Files → Shared SD Card is Android Files → SD card → Shared.\n\nSupport updates keep Arch accounts, apps and files. Full image reinstall erases Arch data.\n\nIndependent Pure Pixel integration for Arch Linux ARM. Arch Linux names and artwork belong to their respective owners.</string>
+    <string name="clean_image_notice">Reinstalling erases your Arch apps and files. Back them up first.</string>
 </resources>

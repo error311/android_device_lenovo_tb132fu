@@ -6,19 +6,18 @@ import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -42,13 +41,9 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout content;
     private LinearLayout cards;
-    private TextView status;
+    private ArchUi ui;
+    private Button refreshButton;
     private boolean busy;
-    private boolean dark;
-    private int primaryText;
-    private int secondaryText;
-    private int surface;
-    private int accent;
     private ArchCatalog catalog;
     private ArchSupportUpdate support;
     private boolean checkingUpdates, updateCheckCompleted;
@@ -57,10 +52,11 @@ public final class MainActivity extends Activity {
     private ProgressBar updateSpinner;
     private Button updateCheckButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ArrayList<Button> actionButtons = new ArrayList<>();
+    private final ArrayList<View> actionButtons = new ArrayList<>();
     private boolean resumed, renderedRunning, operationStarting;
     private long startingAt;
-    private TextView progressText;
+    private final StepTiming stepTiming = new StepTiming();
+    private TextView progressText, progressCount, progressEstimate;
     private ProgressBar progressBar;
     private Button cancelButton;
     private ArchInstall pendingImport;
@@ -89,30 +85,52 @@ public final class MainActivity extends Activity {
             updateCheckCompleted = saved.getBoolean("updates_checked");
             updateCheckProblem = saved.getString("updates_problem");
         }
-        dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        primaryText = Color.parseColor(dark ? "#E8F0F5" : "#102537");
-        secondaryText = Color.parseColor(dark ? "#AABCC9" : "#5B7081");
-        surface = Color.parseColor(dark ? "#1B2731" : "#FFFFFF");
-        accent = Color.parseColor(dark ? "#6EC9FF" : "#137DB3");
+        ui = new ArchUi(this);
         getWindow().setDecorFitsSystemWindows(false);
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.parseColor(dark ? "#101922" : "#F2F6FA"));
+        scroll.setBackgroundColor(ui.paper);
         FrameLayout frame = new FrameLayout(this);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(960));
-        FrameLayout.LayoutParams box = new FrameLayout.LayoutParams(width,
-                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL);
-        content.setPadding(dp(8), dp(24), dp(8), dp(32));
-        content.setOnApplyWindowInsetsListener((view, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            view.setPadding(dp(8) + bars.left, dp(24) + bars.top,
-                    dp(8) + bars.right, dp(32) + bars.bottom);
+        content = ui.column();
+        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(ui.dp(ui.bodyWidth),
+                WRAP_CONTENT, Gravity.CENTER_HORIZONTAL);
+        frame.addView(content, bounds);
+        scroll.addView(frame);
+        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            int room = getWindowManager().getCurrentWindowMetrics().getBounds().width() -
+                    bars.left - bars.right - ui.dp(ui.edge * 2);
+            int width = Math.max(1, Math.min(ui.dp(ui.bodyWidth), room));
+            if (bounds.width != width) {
+                bounds.width = width;
+                content.setLayoutParams(bounds);
+            }
             return insets;
         });
-        frame.addView(content, box); scroll.addView(frame); setContentView(scroll);
+        content.setPadding(0, ui.dp(8), 0, ui.dp(24));
+        LinearLayout header = ui.row();
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.arch_symbol);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(mark, ui.params(ui.dp(38), ui.dp(38), 0));
+        TextView title = ui.type(getString(R.string.app_name), ui.compact ? 21 : 25, ui.ink, 630);
+        title.setAccessibilityHeading(true);
+        title.setPaddingRelative(ui.dp(10), 0, 0, 0);
+        header.addView(title, ui.flex());
+        refreshButton = ui.iconButton(R.drawable.arch_refresh, "Refresh SD card", this::refresh);
+        header.addView(refreshButton);
+        header.addView(ui.iconButton(R.drawable.arch_help, "Help and about", this::help));
+        ui.add(content, header, 0);
+        cards = ui.column();
+        ui.add(content, cards, ui.narrow ? 10 : 16);
+        ui.text(cards, getString(R.string.checking), 16, ui.muted, 450, 24);
+        setContentView(scroll);
+        WindowInsetsController systemBars = getWindow().getInsetsController();
+        if (systemBars != null) systemBars.setSystemBarsAppearance(ui.night ? 0 : light, light);
     }
 
     @Override public void onResume() {
@@ -134,25 +152,7 @@ public final class MainActivity extends Activity {
     private void refresh() {
         if (busy || isFinishing() || worker.isShutdown()) return;
         busy = true;
-        actionButtons.clear(); progressText = null; progressBar = null; cancelButton = null;
-        updateStatus = null; updateSpinner = null; updateCheckButton = null;
-        content.removeAllViews();
-        LinearLayout hero = column();
-        int[] colors = dark ? new int[]{0xFF102E43, 0xFF1B3145} : new int[]{0xFFDFF1FD, 0xFFEAF2FA};
-        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
-        background.setCornerRadius(dp(32)); hero.setBackground(background);
-        hero.setPadding(dp(28), dp(28), dp(28), dp(30));
-        ImageView logo = new ImageView(this); logo.setImageResource(R.drawable.arch_wordmark);
-        logo.setContentDescription("Arch Linux"); logo.setScaleType(ImageView.ScaleType.FIT_START);
-        hero.addView(logo, new LinearLayout.LayoutParams(dp(228), dp(76)));
-        label(hero, "BOOT ARCH", 12, accent, true);
-        label(hero, "Your Linux desktop,\none restart away.", 34, primaryText, true);
-        label(hero, getString(R.string.intro), 17, secondaryText, false);
-        content.addView(hero);
-        cards = column();
-        LinearLayout.LayoutParams list = new LinearLayout.LayoutParams(-1, -2);
-        list.topMargin = dp(22); content.addView(cards, list);
-        status = label(cards, getString(R.string.checking), 16, secondaryText, false);
+        lockActions();
         worker.execute(() -> {
             try {
                 org.purepixel.arch.control.IArchBootService backend = ArchControl.connect();
@@ -182,187 +182,483 @@ public final class MainActivity extends Activity {
                     busy = false;
                     queuedOperation = null;
                     if (!isDestroyed()) {
-                        status.setText(getString(R.string.service_unavailable));
-                        button(cards, getString(R.string.refresh), false, this::refresh);
-                        footer();
+                        problem(getString(R.string.service_unavailable));
                     }
                 });
             }
         });
     }
 
-    private void show(ArchState state) {
+    private void lockActions() {
+        refreshButton.setEnabled(false);
+        refreshButton.setAlpha(.45f);
+        for (View button : actionButtons) {
+            button.setEnabled(false);
+            button.setAlpha(.55f);
+        }
+    }
+
+    private void clearDashboard(boolean running) {
+        renderedRunning = running;
+        refreshButton.setEnabled(!running);
+        refreshButton.setAlpha(running ? .45f : 1f);
+        actionButtons.clear();
+        updateStatus = null;
+        updateSpinner = null;
+        updateCheckButton = null;
+        progressText = null;
+        progressCount = null;
+        progressEstimate = null;
+        if (!running) stepTiming.reset();
+        progressBar = null;
+        cancelButton = null;
         cards.removeAllViews();
+    }
+
+    private void problem(String explanation) {
+        clearDashboard(false);
+        LinearLayout banner = ui.banner(cards);
+        ui.heading(banner, "Arch unavailable");
+        ui.text(banner, explanation, 16, ui.muted, 400, 10);
+        action(banner, "Try again", R.drawable.arch_refresh, true, this::refresh);
+    }
+
+    private void show(ArchState state) {
         if (state.version != 2) {
-            label(cards, "Update Pure Pixel to use this version of Boot Arch.", 18, secondaryText, false);
-            footer(); return;
+            problem("Update Pure Pixel to use this version of Boot Arch.");
+            return;
         }
         InstallArchService.Snapshot snapshot = InstallArchService.snapshot();
-        renderedRunning = snapshot.running || (state.operation != null && state.operation.running) || operationStarting;
-        if (state.operation != null && state.operation.running && !snapshot.running && !operationStarting) {
+        boolean nativeRunning = state.operation != null && state.operation.running;
+        clearDashboard(snapshot.running || nativeRunning || operationStarting);
+        if (nativeRunning && !snapshot.running && !operationStarting) {
             Intent monitor = new Intent(this, InstallArchService.class).setAction(InstallArchService.MONITOR);
             monitor.putExtra(InstallArchService.OPERATION, state.operation.id);
             startForegroundService(monitor);
         }
-        if (renderedRunning || !snapshot.problem.isEmpty()) {
-            LinearLayout progress = card();
-            progressText = label(progress, snapshot.running ? snapshot.phase :
-                    state.operation != null && state.operation.running ? state.operation.phase : snapshot.problem,
-                    18, primaryText, true);
-            if (renderedRunning) {
-                progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                progressBar.setMax(1000); progress.addView(progressBar, new LinearLayout.LayoutParams(-1, dp(12)));
-                cancelButton = new Button(this); cancelButton.setText("Cancel");
-                cancelButton.setOnClickListener(view -> {
-                    Intent cancel = new Intent(this, InstallArchService.class).setAction(InstallArchService.CANCEL);
-                    if (state.operation != null) cancel.putExtra(InstallArchService.OPERATION, state.operation.id);
-                    startForegroundService(cancel);
-                });
-                progress.addView(cancelButton); updateProgress(snapshot);
-            }
+        if (renderedRunning) {
+            showProgress(state, snapshot);
+            return;
         }
-        if (!state.problem.isEmpty()) label(cards, state.problem, 18, secondaryText, false);
+        if (!state.kernelCompatible && (state.installs == null || state.installs.isEmpty())) {
+            problem(state.problem.isEmpty() ? getString(R.string.service_unavailable) : state.problem);
+            return;
+        }
+        if (!snapshot.problem.isEmpty()) {
+            boolean complete = state.operation != null && state.operation.successful &&
+                    "support_finish".equals(state.operation.kind) && snapshot.problem.equals(state.operation.problem);
+            int fg = complete ? ui.shade(0xff116046, 0xff92f0c7) : ui.caution;
+            int bg = complete ? ui.shade(0xffd5f6e8, 0xff143a31) : ui.shade(0xffffedda, 0xff473324);
+            TextView alert = ui.text(cards, snapshot.problem, 15, fg, 520, 0);
+            alert.setBackground(ui.shape(bg, 16));
+            alert.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(14));
+            alert.setCompoundDrawablesRelative(ui.drawable(complete ? R.drawable.arch_check :
+                    R.drawable.arch_warning, fg, 20), null, null, null);
+            alert.setCompoundDrawablePadding(ui.dp(10));
+            alert.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
+        if (!state.problem.isEmpty()) ui.text(cards, state.problem, 16, ui.bad, 500, 6);
         if (state.installs == null || state.installs.isEmpty()) {
-            LinearLayout card = card();
-            label(card, "Your SD card", 22, primaryText, true);
-            label(card, getString(R.string.no_sd), 17, secondaryText, false);
+            LinearLayout banner = ui.banner(cards);
+            ui.heading(banner, "Insert an SD card");
+            ui.text(banner, "Use a portable exFAT microSD card to set up Arch Linux or open your existing installation.",
+                    16, ui.muted, 400, 10);
+            action(banner, "Check for SD card", R.drawable.arch_refresh, true, this::refresh);
+            LinearLayout guide = ui.card();
+            ui.cardHeading(guide, R.drawable.arch_sd, "Before you install");
+            ui.text(guide, "Choose 16 or 32 GiB for Arch. Keep at least 512 MiB of additional space free on the card.",
+                    16, ui.muted, 400, 14);
+            pair(guide, updates(state));
+            return;
         }
-        if (state.installs != null) for (ArchInstall install : state.installs) {
-            LinearLayout card = card();
-            label(card, "YOUR SD CARD", 12, secondaryText, true);
-            label(card, "SD card", 24, primaryText, true);
-            label(card, "Volume " + install.volumeUuid, 13, secondaryText, false);
-            boolean ready = state.kernelCompatible && install.installed && install.problem.isEmpty();
-            String tag = install.buildId == null || install.buildId.isEmpty() ? "" : " · " + install.buildId;
-            if (install.supportVersion != null && !install.supportVersion.isEmpty()) tag += " · " + install.supportVersion;
-            TextView badge = label(card, ready ? "READY TO BOOT" + tag : "SETUP REQUIRED", 12,
-                    ready ? (dark ? 0xFF92D9B9 : 0xFF19704B) : secondaryText, true);
-            badge.setPadding(dp(12), dp(7), dp(12), dp(7));
-            GradientDrawable badgeShape = new GradientDrawable();
-            badgeShape.setColor(ready ? (dark ? 0xFF163D30 : 0xFFE0F3E8) : (dark ? 0xFF293743 : 0xFFEDF1F5));
-            badgeShape.setCornerRadius(dp(12)); badge.setBackground(badgeShape);
-            badge.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-            String space = size(install.availableBytes) + " shared SD space free";
-            if (install.installed) space = size(install.usedBytes) + " used / " + size(install.imageBytes) + " Arch storage\n" + space;
-            label(card, space, 16, secondaryText, false);
-            label(card, !install.problem.isEmpty() ? install.problem :
-                    getString(install.installed ? R.string.ready : R.string.not_installed), 17, secondaryText, false);
-            if (ready) button(card, getString(R.string.boot_arch) + "  →", true,
-                    () -> new AlertDialog.Builder(this).setTitle(R.string.confirm_title)
-                            .setMessage(R.string.confirm_message)
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton(R.string.boot_arch, (dialog, which) -> {
-                                Intent intent = new Intent(this, BootArchService.class);
-                                intent.setAction(BootArchService.BOOT);
-                                intent.putExtra(BootArchService.VOLUME, install.volumeUuid);
-                                startForegroundService(intent);
-                            }).show());
-            if (install.requestPending) {
-                label(card, "An Arch boot is already selected for the next restart.", 16, secondaryText, false);
-                button(card, getString(R.string.cancel_boot), false, () -> cancel(install));
-            }
-            final boolean supportPending = install.supportOperation != null && !install.supportOperation.isEmpty();
-            if (supportPending) {
-                label(card, "Arch support update", 20, primaryText, true);
-                label(card, install.supportProblem, 16, secondaryText, false);
-                if (state.kernelCompatible && ArchUpdateReminder.canFinish(install)) {
-                    button(card, "Finish verification", true,
-                            () -> beginOperation(InstallArchService.finishIntent(this, install)));
-                } else if (install.supportCanResume) {
-                    button(card, "Continue support update", true,
-                            () -> startSupportMaintenance(install, InstallArchService.SUPPORT_RESUME));
-                }
-                button(card, "Cancel support update…", false, () -> new AlertDialog.Builder(this)
-                        .setTitle("Keep the original Arch install?")
-                        .setMessage("Cancel this update and remove its temporary copy. Your original Arch accounts, apps and files are kept.")
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton("Keep original", (dialog, which) ->
-                                startSupportMaintenance(install, InstallArchService.SUPPORT_CANCEL)).show());
-            } else if (support != null && install.supportAvailable && install.managed && !install.requestPending) {
-                label(card, "Arch support · " + support.id, 18, primaryText, true);
-                label(card, support.description, 16, secondaryText, false);
-                label(card, Formatter.formatShortFileSize(this, support.downloadBytes) + " download · " +
-                        size(install.supportTemporaryBytes) + " temporary SD space", 14, secondaryText, false);
-                if (install.availableBytes >= install.supportTemporaryBytes)
-                    button(card, "Update Arch support", true, () -> confirmSupport(install));
-                else label(card, "Free enough shared SD space for a temporary copy before updating.", 16, secondaryText, false);
-            }
-            if (supportPending) {
-                // Support-copy recovery has its own ownership journal.
-            } else if (!install.interruptedOperation.isEmpty()) {
-                button(card, "Recover interrupted setup", true, () -> startMaintenance(install, InstallArchService.RECOVER));
-            } else if (state.setupSupported && !install.selectionId.isEmpty() && !install.requestPending &&
-                       (!install.installed || install.managed) && catalog != null) {
-                label(card, "Clean image · " + catalog.latest, 14, secondaryText, false);
-                if (install.installed) label(card, getString(R.string.clean_image_notice),
-                        14, secondaryText, false);
-                label(card, "Storage for Arch", 17, primaryText, true);
-                RadioGroup sizes = new RadioGroup(this); sizes.setOrientation(RadioGroup.HORIZONTAL);
-                for (int value : new int[]{16, 32}) {
-                    RadioButton option = new RadioButton(this); option.setId(value);
-                    option.setText(value + " GiB"); option.setTextColor(primaryText); option.setEnabled(!renderedRunning);
-                    sizes.addView(option);
-                }
-                int preferred = getPreferences(MODE_PRIVATE).getInt("root_gib", 16);
-                sizes.check(preferred == 32 ? 32 : 16);
-                sizes.setOnCheckedChangeListener((group, id) -> getPreferences(MODE_PRIVATE).edit().putInt("root_gib", id).apply());
-                card.addView(sizes);
-                String download = install.installed ? "Reinstall Arch from download…" : "Download and install Arch";
-                button(card, download, !ready, () -> confirmSetup(install,
-                        (long) sizes.getCheckedRadioButtonId() * 1024 * 1024 * 1024, false));
-                button(card, "Import downloaded image…", false, () -> confirmSetup(install,
-                        (long) sizes.getCheckedRadioButtonId() * 1024 * 1024 * 1024, true));
-            } else if (install.installed && !install.managed && install.problem.isEmpty()) {
-                label(card, "This existing installation is available to boot. Setup and removal require an installation created by Boot Arch.",
-                        15, secondaryText, false);
-            } else if (!state.setupSupported && !state.setupProblem.isEmpty()) {
-                label(card, state.setupProblem, 16, secondaryText, false);
-            }
-            if (state.kernelCompatible && install.managed && install.interruptedOperation.isEmpty() && !install.requestPending && !supportPending)
-                button(card, "Remove Arch…", false, () -> new AlertDialog.Builder(this).setTitle("Remove Arch?")
-                        .setMessage("Erase this Arch installation, including its accounts, apps, settings and files. Shared SD files and Pure Pixel remain available.")
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton("Erase Arch", (dialog, which) -> startMaintenance(install, InstallArchService.REMOVE)).show());
-            button(card, "Copy diagnostic summary", false, () -> copySummary(state, install));
+
+        boolean multiple = state.installs.size() > 1;
+        for (ArchInstall install : state.installs) {
+            if (multiple) ui.text(cards, "SD card  ·  " + install.volumeUuid, 19, ui.ink, 600, ui.gutter);
+            installation(state, install, multiple);
         }
-        showUpdateStatus(state);
-        button(cards, getString(R.string.refresh), false, this::refresh);
-        footer();
+        if (multiple) ui.add(cards, updates(state), ui.gutter);
     }
 
-    private void showUpdateStatus(ArchState state) {
-        LinearLayout updates = card();
-        label(updates, getString(R.string.updates_title), 22, primaryText, true);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        updateSpinner = new ProgressBar(this);
+    private void installation(ArchState state, ArchInstall install, boolean multiple) {
+        boolean pending = !install.supportOperation.isEmpty();
+        boolean repair = !install.interruptedOperation.isEmpty();
+        boolean available = state.kernelCompatible && support != null && install.supportAvailable && install.managed;
+        boolean room = install.availableBytes >= install.supportTemporaryBytes;
+        boolean ready = state.kernelCompatible && install.installed && install.problem.isEmpty() && !install.requestPending &&
+                !pending && !repair;
+        boolean setup = state.kernelCompatible && state.setupSupported && !install.selectionId.isEmpty() &&
+                (!install.installed || install.managed) && catalog != null &&
+                !pending && !repair && !install.requestPending;
+        boolean remove = state.kernelCompatible && install.managed && !repair && !install.requestPending && !pending;
+        LinearLayout banner = ui.banner(cards);
+        if (pending) {
+            boolean finish = state.kernelCompatible && ArchUpdateReminder.canFinish(install);
+            boolean resumable = install.supportCanResume;
+            badge(banner, finish ? "Almost done" : "Update pending", false);
+            ui.heading(banner, finish ? "Verify your update" : "Arch support update");
+            ui.text(banner, finish ? "The update has been applied to a temporary copy. Keep the SD card inserted during the final checks."
+                    : install.supportProblem, 16, ui.muted, 400, 8);
+            if (finish) {
+                action(banner, "Finish verification", R.drawable.arch_check, true,
+                        () -> beginOperation(InstallArchService.finishIntent(this, install)));
+            } else if (resumable) {
+                action(banner, "Continue support update", R.drawable.arch_update, true,
+                        () -> startSupportMaintenance(install, InstallArchService.SUPPORT_RESUME));
+            }
+        } else if (install.requestPending) {
+            badge(banner, "Next boot", false);
+            ui.heading(banner, "Arch Linux selected");
+            ui.text(banner, "Your tablet will start Arch Linux on the next restart.", 16, ui.muted, 400, 8);
+            action(banner, getString(R.string.cancel_boot), R.drawable.arch_power, true, () -> cancel(install));
+        } else if (repair) {
+            warning(banner, "Setup interrupted");
+            ui.heading(banner, "Recover setup");
+            ui.text(banner, install.problem, 16, ui.muted, 400, 8);
+            action(banner, "Recover interrupted setup", R.drawable.arch_refresh, true,
+                    () -> startMaintenance(install, InstallArchService.RECOVER));
+        } else if (ready) {
+            badge(banner, "Ready to boot", true);
+            ui.heading(banner, "Arch Linux");
+            ui.text(banner, getString(R.string.intro), 16, ui.muted, 400, 7);
+            Button restart = ui.restart(getString(R.string.boot_arch), () -> confirmBoot(install));
+            banner.addView(restart, ui.params(ui.compact ? MATCH_PARENT : WRAP_CONTENT, WRAP_CONTENT, 18));
+            actionButtons.add(restart);
+        } else if (available) {
+            if (room) badge(banner, "Update required", false);
+            else warning(banner, "Low storage");
+            ui.heading(banner, "Update Arch support");
+            ui.text(banner, "Match Arch to your current kernel and keep your accounts, apps and files.",
+                    16, ui.muted, 400, 8);
+            updateSize(banner, install);
+            if (room) action(banner, "Update and restart", R.drawable.arch_update, true, () -> confirmSupport(install));
+            else needSpace(banner, install);
+        } else if (setup && !install.installed) {
+            badge(banner, "SD card detected", true);
+            ui.heading(banner, "Set up Arch Linux");
+            ui.text(banner, "Install a Linux desktop on your SD card. Android stays on internal storage.",
+                    16, ui.muted, 400, 8);
+            action(banner, "Choose installation size", R.drawable.arch_download, true,
+                    () -> manage(install, true, false));
+        } else {
+            warning(banner, "Needs attention");
+            ui.heading(banner, install.installed ? "Check installation" : "Set up Arch Linux");
+            String reason = !install.problem.isEmpty() ? install.problem : state.setupProblem;
+            ui.text(banner, reason.isEmpty() ? "Check for a compatible image in Updates." : reason,
+                    16, ui.muted, 400, 8);
+        }
+
+        LinearLayout storage = storage(install);
+        if (pending) {
+            LinearLayout card = ui.card();
+            ui.cardHeading(card, R.drawable.arch_update, "Recovery");
+            ui.text(card, "conflict".equals(install.supportPhase)
+                            ? "Keep both copies on the card until you can check the original installation."
+                            : "You can cancel this update and keep the original Arch installation.",
+                    16, ui.muted, 400, 14);
+            action(card, "Cancel support update", 0, false, () -> confirmKeep(install));
+            pair(storage, card);
+        } else if (ready && available) {
+            LinearLayout card = ui.card();
+            ui.cardHeading(card, R.drawable.arch_update, "Support update available");
+            updateSize(card, install);
+            if (room) action(card, "Update Arch support", R.drawable.arch_update, false, () -> confirmSupport(install));
+            else needSpace(card, install);
+            pair(storage, card);
+            if (!multiple) ui.add(cards, updates(state), ui.gutter);
+        } else if (multiple) {
+            ui.add(cards, storage, ui.gutter);
+        } else {
+            pair(storage, updates(state));
+        }
+        if (!state.setupSupported && !state.setupProblem.isEmpty() && !pending)
+            ui.text(storage, state.setupProblem, 14, ui.muted, 400, 8);
+        if (install.installed && !install.managed && !repair && !pending)
+            ui.text(storage, "Boot Arch does not manage this installation. Reinstall and removal are unavailable.",
+                    14, ui.muted, 400, 8);
+        utilities(state, install, setup && install.installed, remove);
+    }
+
+    private void confirmBoot(ArchInstall install) {
+        new AlertDialog.Builder(this).setTitle(R.string.confirm_title).setMessage(R.string.confirm_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.boot_arch, (dialog, which) -> {
+                    Intent intent = new Intent(this, BootArchService.class);
+                    intent.setAction(BootArchService.BOOT);
+                    intent.putExtra(BootArchService.VOLUME, install.volumeUuid);
+                    startForegroundService(intent);
+                }).show();
+    }
+
+    private void confirmKeep(ArchInstall install) {
+        new AlertDialog.Builder(this).setTitle("Keep the original Arch install?")
+                .setMessage("Cancel this update and remove its temporary copy. Your original Arch accounts, apps and files are kept.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Keep original", (dialog, which) ->
+                        startSupportMaintenance(install, InstallArchService.SUPPORT_CANCEL)).show();
+    }
+
+    private void confirmRemove(ArchInstall install) {
+        new AlertDialog.Builder(this).setTitle("Remove Arch?")
+                .setMessage("Erase this Arch installation, including its accounts, apps, settings and files. Shared SD files and Pure Pixel remain available.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Erase Arch", (dialog, which) -> startMaintenance(install, InstallArchService.REMOVE))
+                .show();
+    }
+
+    private void updateSize(LinearLayout target, ArchInstall install) {
+        ui.text(target, size(support.downloadBytes) + " download  ·  " +
+                size(install.supportTemporaryBytes) + " temporary SD space", 14, ui.ink, 550, 12);
+    }
+
+    private void needSpace(LinearLayout target, ArchInstall install) {
+        ui.text(target, "Free another " + size(install.supportTemporaryBytes - install.availableBytes) +
+                " on the shared SD card to continue.", 15, ui.caution, 550, 10);
+    }
+
+    private void badge(LinearLayout parent, String caption, boolean ready) {
+        ui.badge(parent, caption, ready ? ui.shade(0xff116046,0xff92f0c7) : ui.blue,
+                ready ? ui.shade(0xffc6f1df,0xff104638) : ui.shade(0xffc8e3f9,0xff284961),
+                ready ? R.drawable.arch_check : R.drawable.arch_info);
+    }
+
+    private void warning(LinearLayout parent, String caption) {
+        ui.badge(parent, caption, ui.caution, ui.shade(0xffffecd1, 0xff493623), R.drawable.arch_warning);
+    }
+
+    private Button action(LinearLayout box, String label, int icon, boolean primary, Runnable run) {
+        Button button = ui.action(label, icon, primary ? ui.onBlue : ui.blue,
+                primary ? ui.blue : ui.soft, primary, run);
+        actionButtons.add(button);
+        box.addView(button, ui.params(ui.compact ? MATCH_PARENT : WRAP_CONTENT, WRAP_CONTENT, primary ? 19 : 14));
+        return button;
+    }
+
+    private void pair(LinearLayout left, LinearLayout right) {
+        if (!ui.columns) {
+            ui.add(cards, left, ui.gutter);
+            ui.add(cards, right, ui.gutter);
+            return;
+        }
+        LinearLayout row = ui.row();
+        row.setGravity(Gravity.TOP);
+        row.setBaselineAligned(false);
+        row.addView(left, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, MATCH_PARENT, 1);
+        lp.setMarginStart(ui.dp(ui.gutter));
+        row.addView(right, lp);
+        ui.add(cards, row, ui.gutter);
+    }
+
+    private LinearLayout storage(ArchInstall install) {
+        LinearLayout box = ui.card();
+        ui.cardHeading(box, R.drawable.arch_sd, install.installed ? "Arch storage" : "SD card");
+        if (install.installed && install.imageBytes > 0 &&
+                install.usedBytes > 0 && install.usedBytes <= install.imageBytes) {
+            double ratio = (double) install.usedBytes / install.imageBytes;
+            String measure = size(install.usedBytes) + " of " + size(install.imageBytes) + " used";
+            LinearLayout values = ui.row();
+            values.addView(ui.type(measure, 16, ui.ink, 480), ui.flex());
+            TextView percent = ui.type(Math.round(100 * ratio) + "%", 15, ui.blue, 590);
+            percent.setPaddingRelative(ui.dp(8), 0, 0, 0);
+            values.addView(percent);
+            ui.add(box, values, 19);
+            ProgressBar bar = ui.meter(ui.shade(0xff1388c6,0xff6dc3f8), ui.track);
+            bar.setProgress((int) Math.round(1000 * ratio));
+            bar.setContentDescription("Arch storage used");
+            box.addView(bar, ui.params(MATCH_PARENT, ui.dp(10), 12));
+        } else if (install.installed) {
+            ui.text(box, "Arch storage usage is unavailable.", 15, ui.muted, 400, 14);
+        } else {
+            ui.text(box, "Choose 16 or 32 GiB for Arch. Keep another 512 MiB free during setup.",
+                    16, ui.muted, 400, 14);
+        }
+        ui.text(box, size(install.availableBytes) + " free on the shared SD card", 15, ui.muted, 400, 15);
+        return box;
+    }
+
+    private LinearLayout updates(ArchState state) {
+        LinearLayout panel = ui.card();
+        ui.cardHeading(panel, R.drawable.arch_update, getString(R.string.updates_title));
+        LinearLayout row = ui.row();
+        updateSpinner = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
         updateSpinner.setIndeterminate(true);
-        LinearLayout.LayoutParams spinnerSize = new LinearLayout.LayoutParams(dp(24), dp(24));
-        spinnerSize.setMarginEnd(dp(12)); row.addView(updateSpinner, spinnerSize);
-        updateStatus = new TextView(this);
-        updateStatus.setTextSize(16); updateStatus.setTextColor(secondaryText);
+        updateSpinner.setIndeterminateTintList(ColorStateList.valueOf(ui.blue));
+        LinearLayout.LayoutParams spinner = ui.params(ui.dp(20),ui.dp(20),0);
+        spinner.setMarginEnd(ui.dp(10));
+        row.addView(updateSpinner, spinner);
+        updateStatus = ui.type(updateFeedback(state), 16, ui.muted, 400);
         updateStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        row.addView(updateStatus, new LinearLayout.LayoutParams(0, -2, 1));
-        updates.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        row.addView(updateStatus, ui.flex());
+        ui.add(panel, row, 14);
         updateSpinner.setVisibility(checkingUpdates ? View.VISIBLE : View.GONE);
-        updateStatus.setText(updateFeedback(state));
         if (updateCheckCompleted && updateCheckProblem != null)
-            label(updates, updateCheckProblem, 14, secondaryText, false);
-        updateCheckButton = button(updates, getString(R.string.check_updates), false, this::checkUpdates);
-        updateCheckButton.setEnabled(!checkingUpdates && !renderedRunning);
-        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-            label(updates, "Enable notifications for a reminder when an Arch update returns to Android.",
-                    14, secondaryText, false);
-            button(updates, "Enable update notifications", false, () -> {
-                if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);
-                } else {
-                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            ui.text(panel, updateCheckProblem, 14, ui.bad, 400, 8);
+        boolean needsPermission = !notificationsEnabled();
+        boolean inline = needsPermission && ui.columns && ui.bodyWidth >= 1040 &&
+                getResources().getConfiguration().fontScale <= 1.1f;
+        LinearLayout buttons = inline ? ui.row() : panel;
+        if (inline) ui.add(panel, buttons, 0);
+        updateCheckButton = action(buttons, getString(R.string.check_updates), R.drawable.arch_refresh, false, this::checkUpdates);
+        if (needsPermission) {
+            Button b = action(buttons, "Enable notifications", R.drawable.arch_bell, false, this::enableNotifications);
+            b.setBackground(ui.tap(0, 24));
+            b.setPaddingRelative(ui.dp(inline ? 16 : 0), ui.dp(8), ui.dp(6), ui.dp(8));
+            if (!inline) ((LinearLayout.LayoutParams)b.getLayoutParams()).topMargin = ui.dp(2);
+        }
+        return panel;
+    }
+
+    private boolean notificationsEnabled() {
+        return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+    }
+
+    private void enableNotifications() {
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);
+        } else {
+            startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        }
+    }
+
+    private void utilities(ArchState state, ArchInstall install, boolean replace, boolean remove) {
+        LinearLayout menu = ui.column();
+        GradientDrawable bg = ui.shape(ui.surface, ui.narrow ? 21 : 24);
+        bg.setStroke(Math.max(1, ui.dp(1)), ui.line);
+        menu.setBackground(bg);
+        entry(menu, R.drawable.arch_info, "Installation details",
+                install.installed ? "Image, support version and diagnostics" : "SD card and diagnostics",
+                ui.ink, () -> details(state, install));
+        if (replace || remove) {
+            ui.divider(menu, 0);
+            actionButtons.add(entry(menu, R.drawable.arch_tune, "Manage installation",
+                    replace ? "Reinstall, import an image or remove Arch" : "Remove Arch from this SD card",
+                    ui.ink, () -> manage(install, replace, remove)));
+        }
+        ui.add(cards, menu, ui.gutter);
+    }
+
+    private View entry(LinearLayout box, int icon, String title, String caption, int tone, Runnable action) {
+        LinearLayout row = ui.row();
+        row.setPaddingRelative(ui.dp(ui.narrow ? 20 : 24), ui.dp(15), ui.dp(20), ui.dp(15));
+        row.setMinimumHeight(ui.dp(64));
+        row.setFilterTouchesWhenObscured(true);
+        row.setFocusable(true);
+        row.setBackground(ui.tap(0, 20));
+        row.addView(ui.icon(icon, tone == ui.bad ? ui.bad : ui.muted, 24));
+        LinearLayout copy = ui.column();
+        ui.text(copy, title, 17, tone, 540, 0);
+        if (caption != null) ui.text(copy, caption, 14, ui.muted, 400, 4);
+        LinearLayout.LayoutParams lp = ui.flex();
+        lp.setMarginStart(ui.dp(16)); lp.setMarginEnd(ui.dp(12));
+        row.addView(copy, lp);
+        row.addView(ui.icon(R.drawable.arch_arrow, ui.muted, 20));
+        row.setOnClickListener(v -> action.run());
+        ui.add(box, row, 0);
+        return row;
+    }
+
+    private ScrollView sheet(LinearLayout box) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        return scroll;
+    }
+
+    private void detail(LinearLayout box, String name, String value) {
+        if (value == null || value.isEmpty()) return;
+        ui.text(box, name, 14, ui.muted, 450, 15);
+        TextView copy = ui.text(box, value, 16, ui.ink, 520, 4);
+        copy.setTextIsSelectable(true);
+    }
+
+    private void details(ArchState state, ArchInstall install) {
+        LinearLayout panel = ui.column();
+        panel.setPadding(ui.dp(24), ui.dp(2), ui.dp(24), ui.dp(12));
+        detail(panel, "SD volume", install.volumeUuid);
+        if (install.installed) {
+            detail(panel, "Base image", install.buildId);
+            detail(panel, "Installed support", install.supportVersion);
+            detail(panel, "Managed by Boot Arch", install.managed ? "Yes" : "No");
+        }
+        if (support != null && install.supportAvailable) {
+            detail(panel, "Available support", support.id);
+            detail(panel, "Changes in this update", support.description);
+        }
+        if (catalog != null) detail(panel, "Latest clean image", catalog.latest);
+        detail(panel, "Pure Pixel kernel", state.kernelCompatible ? "Compatible" : "Incompatible");
+        detail(panel, "Update phase", install.supportPhase);
+        new AlertDialog.Builder(this).setTitle("Installation details").setView(sheet(panel))
+                .setNeutralButton("Copy diagnostics", (dialog, which) -> copySummary(state, install))
+                .setPositiveButton("Done", null).show();
+    }
+
+    private void manage(ArchInstall install, boolean replace, boolean remove) {
+        if (busy || renderedRunning || operationStarting) return;
+        LinearLayout box = ui.column();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(install.installed ? "Manage installation" : "Install Arch Linux")
+                .setView(sheet(box)).setNegativeButton(android.R.string.cancel, null).create();
+        if (replace && catalog != null) {
+            LinearLayout setup = ui.column();
+            setup.setPadding(ui.dp(24), ui.dp(10), ui.dp(24), ui.dp(4));
+            if (install.installed) ui.text(setup, getString(R.string.clean_image_notice), 15, ui.bad, 490, 4);
+            ui.text(setup, "Storage for Arch", 17, ui.ink, 560, 12);
+            RadioGroup sizes = new RadioGroup(this);
+            sizes.setOrientation(ui.compact ? RadioGroup.VERTICAL : RadioGroup.HORIZONTAL);
+            for (int value : new int[]{16, 32}) {
+                RadioButton option = new RadioButton(this);
+                option.setId(value);
+                option.setText(value + " GiB");
+                option.setTextColor(ui.ink);
+                option.setButtonTintList(ColorStateList.valueOf(ui.blue));
+                option.setMinHeight(ui.dp(48));
+                sizes.addView(option, ui.compact ? new RadioGroup.LayoutParams(MATCH_PARENT,WRAP_CONTENT)
+                        : new RadioGroup.LayoutParams(0,WRAP_CONTENT,1));
+            }
+            int preferred = getPreferences(MODE_PRIVATE).getInt("root_gib", 16);
+            sizes.check(preferred == 32 ? 32 : 16);
+            ui.add(setup, sizes, 2);
+            TextView space = ui.text(setup, "", 14, ui.muted, 450, 3);
+            space.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            ui.add(box, setup, 0);
+            View download = entry(box, R.drawable.arch_download, install.installed ? "Download and reinstall" : "Download and install",
+                    catalog.latest, ui.ink, () -> {
+                        dialog.dismiss();
+                        confirmSetup(install, (long) sizes.getCheckedRadioButtonId() << 30, false);
+                    });
+            View imported = entry(box, R.drawable.arch_import, "Import downloaded image", "Select a signed Arch image from Files",
+                    ui.ink, () -> {
+                        dialog.dismiss();
+                        confirmSetup(install, (long) sizes.getCheckedRadioButtonId() << 30, true);
+                    });
+            Runnable changed = () -> {
+                long bytes = (long) sizes.getCheckedRadioButtonId() << 30;
+                long required = setupSpace(bytes);
+                boolean fits = install.availableBytes >= required;
+                space.setTextColor(fits ? ui.muted : ui.caution);
+                space.setText(size(required) + " needed  ·  " + size(install.availableBytes) + " available" +
+                        (fits ? "" : "\nFree more space on this SD card to continue."));
+                for (View method : new View[]{download, imported}) {
+                    method.setEnabled(fits);
+                    method.setAlpha(fits ? 1f : .5f);
+                }
+            };
+            changed.run();
+            sizes.setOnCheckedChangeListener((group,id) -> {
+                if (id == 16 || id == 32) {
+                    getPreferences(MODE_PRIVATE).edit().putInt("root_gib",id).apply();
+                    changed.run();
                 }
             });
         }
+        if (remove) {
+            if (replace) ui.divider(box, 4);
+            entry(box, R.drawable.arch_delete, "Remove Arch", "Erase this Arch installation and its data", ui.bad,
+                    () -> { dialog.dismiss(); confirmRemove(install); });
+        }
+        dialog.show();
     }
 
     private String updateFeedback(ArchState state) {
@@ -384,26 +680,75 @@ public final class MainActivity extends Activity {
     }
 
     private static String size(long bytes) {
-        return String.format(Locale.US, "%.1f GiB", bytes / (1024.0 * 1024 * 1024));
+        if (bytes < 0) return "Unknown";
+        if (bytes < 1024) return bytes + " B";
+        long divisor = bytes >= (1L << 30) ? 1L << 30 : bytes >= (1L << 20) ? 1L << 20 : 1L << 10;
+        String unit = divisor == (1L << 30) ? "GiB" : divisor == (1L << 20) ? "MiB" : "KiB";
+        if (bytes % divisor == 0) return (bytes / divisor) + " " + unit;
+        return String.format(Locale.US, "%.1f %s", (double) bytes / divisor, unit);
+    }
+
+    private void showProgress(ArchState state, InstallArchService.Snapshot snapshot) {
+        boolean supportWork = state.operation != null && state.operation.kind != null &&
+                state.operation.kind.startsWith("support_");
+        LinearLayout banner = ui.banner(cards);
+        badge(banner, "In progress", false);
+        ui.heading(banner, supportWork ? "Updating Arch" : "Working on Arch");
+        progressText = ui.text(banner, "Preparing…", 16, ui.ink, 500, 12);
+        progressText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        progressBar = ui.meter(ui.blue, ui.shade(0xffbbd9ec,0xff35536d));
+        progressBar.setContentDescription("Current step");
+        banner.addView(progressBar, ui.params(MATCH_PARENT, ui.dp(10), 15));
+        progressCount = ui.text(banner, "", 14, ui.muted, 500, 9);
+        progressEstimate = ui.text(banner, "", 14, ui.muted, 450, 6);
+        progressEstimate.setVisibility(View.GONE);
+        LinearLayout info = ui.card();
+        ui.cardHeading(info, R.drawable.arch_sd, "Keep the SD card inserted");
+        ui.text(info, "You can leave Boot Arch while this runs. Keep the tablet charged and wait for confirmation before restarting.",
+                16, ui.muted, 400, 12);
+        cancelButton = ui.action("Cancel", 0, ui.bad, 0, false, () -> {
+            Intent cancel = new Intent(this, InstallArchService.class).setAction(InstallArchService.CANCEL);
+            if (state.operation != null) cancel.putExtra(InstallArchService.OPERATION, state.operation.id);
+            startForegroundService(cancel);
+        });
+        info.addView(cancelButton, ui.params(WRAP_CONTENT,WRAP_CONTENT,4));
+        ui.add(cards, info, ui.gutter);
+        if (!snapshot.running && state.operation != null && state.operation.running) {
+            updateProgress(new InstallArchService.Snapshot(true, false, state.operation.phase,
+                    state.operation.completedBytes, state.operation.totalBytes, ""));
+        } else if (snapshot.running) updateProgress(snapshot);
+        else {
+            progressBar.setIndeterminate(true);
+            cancelButton.setVisibility(View.GONE);
+        }
     }
 
     private void updateProgress(InstallArchService.Snapshot snapshot) {
         if (progressText == null || !snapshot.running) return;
-        String text = snapshot.phase;
-        if (snapshot.total > 0) text += "\n" + Math.min(100, snapshot.done * 100 / snapshot.total) + "% · " +
-                Formatter.formatShortFileSize(this, snapshot.done) + " / " +
-                Formatter.formatShortFileSize(this, snapshot.total);
-        progressText.setText(text);
-        if (progressBar != null) {
-            progressBar.setIndeterminate(snapshot.total <= 0);
-            if (snapshot.total > 0) progressBar.setProgress((int) Math.min(1000, snapshot.done * 1000 / snapshot.total));
-        }
-        if (cancelButton != null) cancelButton.setEnabled(snapshot.canCancel);
+        String phase = snapshot.phase == null || snapshot.phase.isEmpty() ? "Preparing…" : snapshot.phase;
+        if (!phase.contentEquals(progressText.getText())) progressText.setText(phase);
+        progressBar.setIndeterminate(snapshot.total <= 0);
+        String estimate = stepTiming.measure(phase, snapshot.done, snapshot.total, SystemClock.elapsedRealtime());
+        if (!estimate.contentEquals(progressEstimate.getText())) progressEstimate.setText(estimate);
+        progressEstimate.setVisibility(estimate.isEmpty() ? View.GONE : View.VISIBLE);
+        if (snapshot.total > 0) {
+            long done = Math.max(0, Math.min(snapshot.total, snapshot.done));
+            int position = (int) (1000.0 * done / snapshot.total);
+            progressBar.setProgress(position);
+            progressCount.setText(position / 10 + "%   ·   " + size(done) + " of " + size(snapshot.total));
+            progressCount.setVisibility(View.VISIBLE);
+        } else progressCount.setVisibility(View.GONE);
+        cancelButton.setVisibility(snapshot.canCancel ? View.VISIBLE : View.GONE);
+        cancelButton.setEnabled(snapshot.canCancel);
+    }
+
+    private static long setupSpace(long bytes) {
+        return bytes + (512L << 20);
     }
 
     private void confirmSetup(ArchInstall install, long bytes, boolean imported) {
-        if (install.availableBytes < bytes + 512L * 1024 * 1024) {
-            message("Free at least " + size(bytes + 512L * 1024 * 1024) + " on the shared SD card. Setup keeps the previous installation until the replacement is ready.");
+        if (install.availableBytes < setupSpace(bytes)) {
+            message("Free at least " + size(setupSpace(bytes)) + " on the shared SD card. Setup keeps the previous installation until the replacement is ready.");
             return;
         }
         Runnable action = () -> {
@@ -455,7 +800,7 @@ public final class MainActivity extends Activity {
         final ArchSupportUpdate chosen = support;
         if (chosen == null) { message("Check for the matching support update first."); return; }
         new AlertDialog.Builder(this).setTitle("Update Arch support?")
-                .setMessage("Download " + Formatter.formatShortFileSize(this, chosen.downloadBytes) +
+                .setMessage("Download " + size(chosen.downloadBytes) +
                         " of tablet support files. Your Arch accounts, apps and files will be kept.\n\n" +
                         "The update needs " + size(install.supportTemporaryBytes) +
                         " of temporary SD space for a working copy. This space is released after verification.\n\n" +
@@ -471,7 +816,7 @@ public final class MainActivity extends Activity {
         if (renderedRunning) { message("Wait for the current Arch operation to finish."); return; }
         if (busy) { queuedOperation = intent; return; }
         operationStarting = true; startingAt = SystemClock.elapsedRealtime();
-        for (Button button : actionButtons) button.setEnabled(false);
+        lockActions();
         try { startForegroundService(intent); }
         catch (Exception error) { operationStarting = false; message("The Arch operation could not be started."); }
         refresh();
@@ -489,7 +834,7 @@ public final class MainActivity extends Activity {
         if (busy || renderedRunning) return;
         busy = true;
         checkingUpdates = true; updateCheckCompleted = false; updateCheckProblem = null;
-        for (Button button : actionButtons) button.setEnabled(false);
+        lockActions();
         if (updateStatus != null) updateStatus.setText(R.string.checking_updates);
         if (updateSpinner != null) updateSpinner.setVisibility(View.VISIBLE);
         if (updateCheckButton != null) updateCheckButton.setText(R.string.checking_updates);
@@ -551,14 +896,31 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void footer() {
-        TextView footer = label(cards, "Pure Pixel · TB132FU     Help & about", 14, secondaryText, false);
-        footer.setGravity(Gravity.CENTER); footer.setPadding(0, dp(20), 0, dp(12));
-        footer.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle(R.string.app_name)
-                .setMessage(getString(R.string.help_message, appVersion()))
+    private void help() {
+        LinearLayout panel = ui.column();
+        panel.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(16));
+        ImageView wordmark = new ImageView(this);
+        wordmark.setImageResource(R.drawable.arch_wordmark);
+        wordmark.setContentDescription("Arch Linux");
+        wordmark.setScaleType(ImageView.ScaleType.FIT_START);
+        panel.addView(wordmark, ui.params(WRAP_CONTENT, ui.dp(52), 0));
+        tip(panel, "Return to Android", "Arch starts once from your SD card. Restart normally or select Restart into Pure Pixel in GNOME.");
+        tip(panel, "Find your apps", "Swipe up with three fingers, then swipe up again for the app grid. With a keyboard, press the Super or Windows key and search.");
+        tip(panel, "Share files", "Open Shared SD Card in Arch Files. In Android Files, open your SD card and select Shared.");
+        tip(panel, "Update without reinstalling", "Use Update Arch support to keep your files. After Android returns, tap Finish verification here or in the notification.");
+        tip(panel, "Before reinstalling", "Copy important files to a separate backup. Reinstalling or removing Arch erases your Arch data.");
+        ui.text(panel, "Independent Pure Pixel integration for Arch Linux ARM. Arch Linux names and artwork belong to their respective owners.",
+                13, ui.muted, 400, 20);
+        new AlertDialog.Builder(this).setTitle(getString(R.string.app_name) + "  ·  " + appVersion())
+                .setView(sheet(panel))
                 .setNeutralButton("Downloads", (dialog, which) -> startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://sourceforge.net/projects/purepixel17-tb132fu/files/"))))
-                .setPositiveButton(android.R.string.ok, null).show());
+                .setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    private void tip(LinearLayout panel, String title, String message) {
+        ui.text(panel, title, 16, ui.ink, 590, 16).setAccessibilityHeading(true);
+        ui.text(panel, message, 15, ui.muted, 400, 4);
     }
 
     private String appVersion() {
@@ -566,38 +928,5 @@ public final class MainActivity extends Activity {
         catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return "preview"; }
     }
 
-    private LinearLayout column() {
-        LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); return layout;
-    }
-
-    private LinearLayout card() {
-        LinearLayout card = column(); card.setPadding(dp(24), dp(20), dp(24), dp(24));
-        GradientDrawable shape = new GradientDrawable(); shape.setColor(surface); shape.setCornerRadius(dp(28));
-        card.setBackground(shape);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(16); cards.addView(card, params); return card;
-    }
-
-    private TextView label(LinearLayout parent, String text, int size, int color, boolean medium) {
-        TextView view = new TextView(this); view.setText(text); view.setTextSize(size); view.setTextColor(color);
-        view.setTypeface(Typeface.create(medium ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
-        view.setPadding(0, dp(7), 0, dp(10)); parent.addView(view); return view;
-    }
-
-    private Button button(LinearLayout parent, String title, boolean primary, Runnable action) {
-        Button button = new Button(this); button.setText(title); button.setAllCaps(false);
-        button.setTextSize(17); button.setMinHeight(dp(56)); button.setFilterTouchesWhenObscured(true);
-        if (primary) {
-            button.setBackgroundTintList(ColorStateList.valueOf(dark ? 0xFF6EC9FF : 0xFF147FB5));
-            button.setTextColor(dark ? 0xFF092438 : Color.WHITE);
-        } else button.setTextColor(accent);
-        button.setOnClickListener(view -> action.run());
-        button.setEnabled(!renderedRunning); actionButtons.add(button);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(12); parent.addView(button, params);
-        return button;
-    }
-
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     @Override public void onDestroy() { worker.shutdown(); super.onDestroy(); }
 }
