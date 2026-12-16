@@ -59,6 +59,7 @@ public:
     static bool active(const InstallationJournal& journal);
     static std::string installedId(const InstallationJournal& journal);
 private:
+    friend class SupportUpdateStore;
     Checkpoint checkpoint_ = nullptr;
     void* context_ = nullptr;
     bool admitted(const InstallationJournal& journal) const;

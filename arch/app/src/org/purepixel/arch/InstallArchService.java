@@ -47,6 +47,7 @@ public final class InstallArchService extends Service {
     static final String VOLUME = "volume", SELECTION = "selection", BUILD = "build", SIZE = "size";
     static final String INSTALLED = "installed", OPERATION = "operation";
     static final String MANIFEST = "manifest";
+    static final String SNAPSHOT = "snapshot";
     private static final String CHANNEL = "arch_installation";
     private static final int NOTICE = 10;
 
@@ -142,7 +143,9 @@ public final class InstallArchService extends Service {
                     }
                 }
                 submitted = true;
-                nativeId = backend.updateSupport(volume, selected, support.manifestId, installed);
+                nativeId = intent.getBooleanExtra(SNAPSHOT, false)
+                        ? backend.updateSupportSnapshot(volume, selected, support.manifestId, installed)
+                        : backend.updateSupport(volume, selected, support.manifestId, installed);
             } else if (finishOnly) {
                 String operation = intent.getStringExtra(OPERATION);
                 if (UserHandle.myUserId() != 0 || !getSystemService(UserManager.class).isUserUnlocked() ||

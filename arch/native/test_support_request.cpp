@@ -127,6 +127,19 @@ int main(int argc, char** argv) {
     assert(!archboot::armSupportRequest(directory, selected).ok());
     ++rejected;
     assert(archboot::readSupportRequest(directory, selected.kernelImage, &result, &exists).ok() && !exists);
+    selected.operation = std::string(32, '4');
+    selected.schemaVersion = archboot::kSupportRequestPrepareSnapshot;
+    assert(archboot::armSupportRequest(directory, selected).ok());
+    const auto proposed = read("support-request.json");
+    assert(proposed.find("source_anchor_sha256") != std::string::npos &&
+           proposed.find("original_sha256") == std::string::npos);
+    assert(archboot::readSupportRequest(directory, selected.kernelImage, &result, &exists).ok());
+    assert(exists && result.schemaVersion == selected.schemaVersion &&
+           result.originalSha256 == selected.originalSha256);
+    assert(archboot::retireSupportRequest(directory, selected.kernelImage, selected.operation, true, &result).ok());
+    assert(read("support-consumed-" + selected.operation) == proposed);
+    assert(!archboot::armSupportRequest(directory, selected).ok());
+    ++rejected;
     assert(close(directory) == 0);
     std::cout << "Typed support request arm, cancel, consume and durable readback passed; "
               << rejected << " invalid/replayed requests rejected without changing their files\n";

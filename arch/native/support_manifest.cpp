@@ -162,10 +162,10 @@ bool verifySupportManifest(const std::string& document,
                       "target", "changes", "sources", "packages"}))
         return fail("The support update format is invalid.");
     uint64_t version = 0, minimum = 0;
-    if (!number(root["schema_version"], &version) || (version != 1 && version != 2) ||
+    if (!number(root["schema_version"], &version) || (version != 1 && version != 2 && version != 3) ||
         !number(root["minimum_app_version"], &minimum) || minimum > appVersion ||
-        minimum < (version == 1 ? 3u : 4u) ||
-        root["model"] != "TB132FU" || root["workflow"] != "clone-before-update-v1" ||
+        minimum < (version == 1 ? 3u : version == 2 ? 4u : 5u) ||
+        root["model"] != "TB132FU" || root["workflow"] != (version == 3 ? "snapshot-or-clone-v1" : "clone-before-update-v1") ||
         !root["root_uuid"].isString() || root["root_uuid"].asString() != rootUuid ||
         !root["id"].isString() || root["id"].asString().rfind("support-", 0) != 0 ||
         !slug(root["id"].asString(), 104))
@@ -181,6 +181,7 @@ bool verifySupportManifest(const std::string& document,
         target["kernel_btf_sha256"].asString() != kernelBtf)
         return fail("This support update requires a different Pure Pixel kernel.");
     SupportManifest candidate;
+    candidate.allowSnapshot = version == 3;
     candidate.id = root["id"].asString();
     candidate.kernelImage = kernelImage;
     candidate.kernelElf = kernelElf;
@@ -211,9 +212,10 @@ bool verifySupportManifest(const std::string& document,
     for (const auto& entry : root["sources"]) {
         if (!entry.isObject() || !entry["image_build_id"].isString() ||
             !slug(entry["image_build_id"].asString(), 104) ||
-            entry["image_build_id"].asString().rfind("preview-", 0) != 0)
+            (entry["image_build_id"].asString().rfind("preview-", 0) != 0 &&
+             entry["image_build_id"].asString().rfind("release-", 0) != 0))
             return fail("A supported image family is invalid.");
-        if (version == 2 && entry.isMember("same_profile_as")) {
+        if (version >= 2 && entry.isMember("same_profile_as")) {
             // One backward reference to a fully validated profile in this
             // signed document. The original row index stays in the journal.
             uint64_t ref = 0;

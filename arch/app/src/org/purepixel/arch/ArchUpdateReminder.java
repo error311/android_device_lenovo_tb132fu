@@ -88,7 +88,7 @@ public final class ArchUpdateReminder extends JobService {
         Intent intent = InstallArchService.finishIntent(context, install);
         PendingIntent verify = PendingIntent.getForegroundService(context, NOTICE, intent,
                 PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Action.Builder((Icon) null, "Finish verification", verify)
+        return new Notification.Action.Builder((Icon) null, install.supportSnapshot ? "Finish update" : "Finish verification", verify)
                 .setAuthenticationRequired(true).build();
     }
 
@@ -116,7 +116,7 @@ public final class ArchUpdateReminder extends JobService {
                 .setSmallIcon(R.drawable.ic_arch).setContentIntent(content)
                 .setAutoCancel(true).setOnlyAlertOnce(true);
         if (pending == 1 && state.kernelCompatible && canFinish(candidate)) {
-            builder.setContentTitle("Arch update ready to verify")
+            builder.setContentTitle(candidate.supportSnapshot ? "Arch update ready to finish" : "Arch update ready to verify")
                     .setContentText("Finish here or open Boot Arch. Keep the SD card inserted.")
                     .addAction(finishAction(context, candidate));
         } else {

@@ -2,6 +2,7 @@
 
 #include "installation_store.h"
 #include "support_manifest.h"
+#include "support_delta.h"
 
 namespace archboot {
 struct SupportUpdateJournal {
@@ -17,6 +18,11 @@ struct SupportUpdateJournal {
     std::string originalSha256;
     uint32_t sourceIndex = 0;
     std::string phase;
+    bool snapshot = false;
+    std::string sourceAnchor = {};
+    std::string stageSha256 = {};
+    std::string undoSha256 = {};
+    bool hasRecovery() const { return snapshot && !undoSha256.empty(); }
 };
 
 // A copied image initially retains its parent's installation marker. Keep its
@@ -28,10 +34,19 @@ public:
     SupportUpdateStore(int images, int privateState, std::string volume,
                        std::string card, std::string rootUuid);
     ImageResult read(SupportUpdateJournal* journal, bool* exists) const;
+    static bool snapshotFits(int directory, uint64_t bytes);
+    using SnapshotProgress = void (*)(const char*, uint64_t, uint64_t, void*) noexcept;
+    ImageResult finishSnapshot(SupportUpdateJournal* journal, const SupportManifest* manifest,
+                               int update, const snapshot::Proof* proof, bool cancel,
+                               SnapshotProgress progress = nullptr, void* context = nullptr) const;
+    void setCheckpoint(InstallationStore::Checkpoint callback, void* context) {
+        checkpoint_ = callback;
+        context_ = context;
+    }
     ImageResult begin(const SupportManifest& manifest, const std::string& manifestSha256,
                        uint32_t sourceIndex, const std::string& operation,
                        const std::string& expectedInstalledId,
-                       SupportUpdateJournal* journal) const;
+                       SupportUpdateJournal* journal, bool snapshot = false) const;
     ImageResult copy(SupportUpdateJournal* journal, const SupportManifest& manifest,
                       InstallationStore::CloneProgress progress = nullptr,
                       void* context = nullptr,
@@ -44,6 +59,8 @@ public:
     static bool active(const SupportUpdateJournal& journal);
     static std::string stagingName(const SupportUpdateJournal& journal);
 private:
+    InstallationStore::Checkpoint checkpoint_ = nullptr;
+    void* context_ = nullptr;
     bool admitted(const SupportUpdateJournal& journal) const;
     bool save(const SupportUpdateJournal& journal, ImageResult* errors) const;
 };

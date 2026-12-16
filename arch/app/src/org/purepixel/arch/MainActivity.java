@@ -296,11 +296,13 @@ public final class MainActivity extends Activity {
             boolean finish = state.kernelCompatible && ArchUpdateReminder.canFinish(install);
             boolean resumable = install.supportCanResume;
             badge(banner, finish ? "Almost done" : "Update pending", false);
-            ui.heading(banner, finish ? "Verify your update" : "Arch support update");
-            ui.text(banner, finish ? "The update has been applied to a temporary copy. Keep the SD card inserted during the final checks."
+            ui.heading(banner, finish ? (install.supportSnapshot ? "Finish your update" : "Verify your update") : "Arch support update");
+            ui.text(banner, finish ? (install.supportSnapshot ?
+                    "Your changes are ready. Keep the SD card inserted while Boot Arch saves recovery data and checks the update." :
+                    "The update has been applied to a temporary copy. Keep the SD card inserted during the final checks.")
                     : install.supportProblem, 16, ui.muted, 400, 8);
             if (finish) {
-                action(banner, "Finish verification", R.drawable.arch_check, true,
+                action(banner, install.supportSnapshot ? "Finish update" : "Finish verification", R.drawable.arch_check, true,
                         () -> beginOperation(InstallArchService.finishIntent(this, install)));
             } else if (resumable) {
                 action(banner, "Continue support update", R.drawable.arch_update, true,
@@ -352,11 +354,15 @@ public final class MainActivity extends Activity {
         if (pending) {
             LinearLayout card = ui.card();
             ui.cardHeading(card, R.drawable.arch_update, "Recovery");
-            ui.text(card, "conflict".equals(install.supportPhase)
-                            ? "Keep both copies on the card until you can check the original installation."
-                            : "You can cancel this update and keep the original Arch installation.",
+            boolean committed = "published".equals(install.supportPhase);
+            boolean restoring = "rolling_back".equals(install.supportPhase) || "restored".equals(install.supportPhase);
+            ui.text(card, committed ? "Your update is registered. Continue to release temporary storage." :
+                    restoring ? "Keep the card inserted until the original installation is restored." :
+                    "conflict".equals(install.supportPhase) ? "Keep both copies until you can check the original installation." :
+                    "You can cancel this update and keep the original Arch installation.",
                     16, ui.muted, 400, 14);
-            action(card, "Cancel support update", 0, false, () -> confirmKeep(install));
+            if (!committed) action(card, restoring ? "Continue restore" : "Cancel support update", 0, false,
+                    () -> confirmKeep(install));
             pair(storage, card);
         } else if (ready && available) {
             LinearLayout card = ui.card();
@@ -392,7 +398,9 @@ public final class MainActivity extends Activity {
 
     private void confirmKeep(ArchInstall install) {
         new AlertDialog.Builder(this).setTitle("Keep the original Arch install?")
-                .setMessage("Cancel this update and remove its temporary copy. Your original Arch accounts, apps and files are kept.")
+                .setMessage(install.supportSnapshot
+                        ? "Restore any blocks already changed and verify your original installation. Leave the card inserted until this finishes."
+                        : "Cancel this update and remove its temporary copy. Your original Arch accounts, apps and files are kept.")
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Keep original", (dialog, which) ->
                         startSupportMaintenance(install, InstallArchService.SUPPORT_CANCEL)).show();
@@ -409,6 +417,10 @@ public final class MainActivity extends Activity {
     private void updateSize(LinearLayout target, ArchInstall install) {
         ui.text(target, size(support.downloadBytes) + " download  ·  " +
                 size(install.supportTemporaryBytes) + " temporary SD space", 14, ui.ink, 550, 12);
+        if (install.supportSnapshot) {
+            ui.text(target, "Faster update  ·  Up to " + size(install.supportInternalBytes) +
+                    " of internal storage for recovery", 14, ui.muted, 400, 5);
+        }
     }
 
     private void needSpace(LinearLayout target, ArchInstall install) {
@@ -797,20 +809,38 @@ public final class MainActivity extends Activity {
         beginOperation(intent);
     }
     private void confirmSupport(ArchInstall install) {
+        confirmSupport(install, install.supportSnapshot);
+    }
+    private void confirmSupport(ArchInstall install, boolean fast) {
         final ArchSupportUpdate chosen = support;
         if (chosen == null) { message("Check for the matching support update first."); return; }
-        new AlertDialog.Builder(this).setTitle("Update Arch support?")
+        final long copyBytes = install.supportFullCopyBytes > 0
+                ? install.supportFullCopyBytes : install.supportTemporaryBytes;
+        String storage = fast
+                ? "Only changed blocks are written to your installation. Boot Arch uses up to " +
+                    size(install.supportInternalBytes) + " of internal storage for recovery and " +
+                    size(install.supportTemporaryBytes) + " of temporary SD space."
+                : "A separate working copy needs " + size(copyBytes) +
+                    " of temporary space on the SD card.";
+        AlertDialog.Builder prompt = new AlertDialog.Builder(this)
+                .setTitle(fast ? "Update Arch support?" : "Update using a full SD copy?")
                 .setMessage("Download " + size(chosen.downloadBytes) +
-                        " of tablet support files. Your Arch accounts, apps and files will be kept.\n\n" +
-                        "The update needs " + size(install.supportTemporaryBytes) +
-                        " of temporary SD space for a working copy. This space is released after verification.\n\n" +
-                        "The tablet will restart and return to Android. Tap Finish verification in Boot Arch or its notification.")
+                        " of support files. Your accounts, apps and files will be kept.\n\n" +
+                        storage + " Temporary space is released after verification.\n\n" +
+                        "Keep the card inserted and the tablet charged. When Android returns, tap " +
+                        (fast ? "Finish update" : "Finish verification") +
+                        " in Boot Arch or its notification.")
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Update and restart", (dialog, which) -> {
                     Intent intent = operationIntent(install, InstallArchService.SUPPORT_UPDATE);
                     intent.putExtra(InstallArchService.MANIFEST, chosen.manifestId);
+                    intent.putExtra(InstallArchService.SNAPSHOT, fast);
                     beginOperation(intent);
-                }).show();
+                });
+        if (fast && copyBytes <= install.availableBytes) {
+            prompt.setNeutralButton("Use full SD copy", (dialog, which) -> confirmSupport(install, false));
+        }
+        prompt.show();
     }
     private void beginOperation(Intent intent) {
         if (renderedRunning) { message("Wait for the current Arch operation to finish."); return; }
@@ -907,7 +937,7 @@ public final class MainActivity extends Activity {
         tip(panel, "Return to Android", "Arch starts once from your SD card. Restart normally or select Restart into Pure Pixel in GNOME.");
         tip(panel, "Find your apps", "Swipe up with three fingers, then swipe up again for the app grid. With a keyboard, press the Super or Windows key and search.");
         tip(panel, "Share files", "Open Shared SD Card in Arch Files. In Android Files, open your SD card and select Shared.");
-        tip(panel, "Update without reinstalling", "Use Update Arch support to keep your files. After Android returns, tap Finish verification here or in the notification.");
+        tip(panel, "Update without reinstalling", "Use Update Arch support to keep your files. When Android returns, finish the update here or from the notification.");
         tip(panel, "Before reinstalling", "Copy important files to a separate backup. Reinstalling or removing Arch erases your Arch data.");
         ui.text(panel, "Independent Pure Pixel integration for Arch Linux ARM. Arch Linux names and artwork belong to their respective owners.",
                 13, ui.muted, 400, 20);
@@ -925,7 +955,7 @@ public final class MainActivity extends Activity {
 
     private String appVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return "preview"; }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return "Boot Arch"; }
     }
 
     @Override public void onDestroy() { worker.shutdown(); super.onDestroy(); }

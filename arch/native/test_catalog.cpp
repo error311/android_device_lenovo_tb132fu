@@ -104,6 +104,22 @@ int main(int argc, char** argv) {
         "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/"
         "ArchLinuxARM-TB132FU-preview-test1.ext4.zst/download");
 
+    auto next = root;
+    next["latest"] = "release-20261216.1";
+    auto release = image;
+    release["build_id"] = next["latest"];
+    release["filename"] = "ArchLinuxARM-TB132FU-release-20261216.1.ext4.zst";
+    release["minimum_app_version"] = 5;
+    next["images"].append(release);
+    const auto stable = encode(next);
+    const auto stableSig = sign(key.get(), stable);
+    assert(!archboot::verifyCatalog(stable, stableSig, publicKey, kernel, uuid, 3, &result, &error));
+    assert(archboot::verifyCatalog(stable, stableSig, publicKey, kernel, uuid, 5, &result, &error));
+    assert(result.latest == "release-20261216.1" && result.images.size() == 2);
+    assert(result.images.front().downloadUrl.find("/arch/preview/") != std::string::npos);
+    assert(result.images.back().downloadUrl ==
+        "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/"
+        "ArchLinuxARM-TB132FU-release-20261216.1.ext4.zst/download");
     unsigned rejected = 0;
     auto reject = [&](const std::string& text, const std::vector<uint8_t>& proof) {
         result.latest = "retained-before-rejection";

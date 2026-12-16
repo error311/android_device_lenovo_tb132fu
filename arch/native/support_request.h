@@ -6,10 +6,13 @@
 
 namespace archboot {
 inline constexpr unsigned kSupportRequestVerifyBeforeMaintenanceWrites = 2;
+inline constexpr unsigned kSupportRequestPrepareSnapshot = 3;
 
 struct SupportRequest {
     std::string kernelImage;
     std::string manifestSha256;
+    // For a prepare-only request this carries the source anchor. Full
+    // image digests are checked separately before the first card write.
     std::string originalSha256;
     std::string volume;
     std::string card;

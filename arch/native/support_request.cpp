@@ -37,7 +37,8 @@ bool volume(const std::string& text) {
 }
 
 bool valid(const SupportRequest& r) {
-    return (r.schemaVersion == 1 || r.schemaVersion == kSupportRequestVerifyBeforeMaintenanceWrites) &&
+    return (r.schemaVersion == 1 || r.schemaVersion == kSupportRequestVerifyBeforeMaintenanceWrites ||
+            r.schemaVersion == kSupportRequestPrepareSnapshot) &&
            hex(r.kernelImage, 64) && hex(r.manifestSha256, 64) && hex(r.originalSha256, 64) &&
            volume(r.volume) && hex(r.card, 32) && hex(r.installedId, 32) && hex(r.operation, 32) &&
            !r.generation.empty() && r.generation.size() <= 32 &&
@@ -54,7 +55,8 @@ std::string encode(const SupportRequest& r) {
     v["kind"] = "support-update";
     v["kernel_image_sha256"] = r.kernelImage;
     v["manifest_sha256"] = r.manifestSha256;
-    v["original_sha256"] = r.originalSha256;
+    v[r.schemaVersion == kSupportRequestPrepareSnapshot ?
+      "source_anchor_sha256" : "original_sha256"] = r.originalSha256;
     v["volume_uuid"] = r.volume;
     v["card_id"] = r.card;
     v["installed_id"] = r.installedId;
@@ -76,8 +78,11 @@ bool decode(const std::string& bytes, SupportRequest* output) {
     if (!reader->parse(bytes.data(), bytes.data() + bytes.size(), &v, &error) || !v.isObject())
         return false;
     const auto names = v.getMemberNames();
+    const char* binding = v["schema_version"].isUInt() &&
+        v["schema_version"].asUInt() == kSupportRequestPrepareSnapshot ?
+        "source_anchor_sha256" : "original_sha256";
     const std::set<std::string> expected = {"schema_version", "kind", "kernel_image_sha256",
-        "manifest_sha256", "original_sha256", "volume_uuid", "card_id", "installed_id",
+        "manifest_sha256", binding, "volume_uuid", "card_id", "installed_id",
         "operation", "generation"};
     const auto& schema = v["schema_version"];
     if (std::set<std::string>(names.begin(), names.end()) != expected ||
@@ -86,7 +91,7 @@ bool decode(const std::string& bytes, SupportRequest* output) {
     for (const auto& key : expected)
         if (key != "schema_version" && !v[key].isString()) return false;
     SupportRequest r{v["kernel_image_sha256"].asString(), v["manifest_sha256"].asString(),
-        v["original_sha256"].asString(), v["volume_uuid"].asString(), v["card_id"].asString(),
+        v[binding].asString(), v["volume_uuid"].asString(), v["card_id"].asString(),
         v["installed_id"].asString(), v["operation"].asString(), v["generation"].asString(),
         schema.asUInt()};
     if (!valid(r)) return false;

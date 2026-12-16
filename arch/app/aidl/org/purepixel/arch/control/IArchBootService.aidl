@@ -36,4 +36,7 @@ interface IArchBootService {
     /** Never queues a support request, downloads packages or initiates a reboot. */
     @utf8InCpp String finishSupport(@utf8InCpp String volumeUuid, @utf8InCpp String selectionId,
             @utf8InCpp String operationId);
+    /** Prepare a changed-block transaction. A separate call retains the full-copy workflow. */
+    @utf8InCpp String updateSupportSnapshot(@utf8InCpp String volumeUuid, @utf8InCpp String selectionId,
+            @utf8InCpp String manifestId, @utf8InCpp String expectedInstalledId);
 }

@@ -713,18 +713,35 @@ bool supportDigest(const std::string& value) {
 
 bool validSupport(const SupportUpdateJournal& j) {
     const std::set<std::string> phases{"copying", "prepared", "requested", "handoff", "complete", "cancelled", "conflict"};
+    bool state = phases.count(j.phase) && (j.originalSha256.empty() || supportDigest(j.originalSha256)) &&
+                 (j.phase == "copying" || j.phase == "cancelled" || supportDigest(j.originalSha256));
+    if (j.snapshot) {
+        const bool anchored = supportDigest(j.sourceAnchor);
+        const bool empty = j.originalSha256.empty() && j.stageSha256.empty() && j.undoSha256.empty();
+        const bool backed = supportDigest(j.originalSha256) && supportDigest(j.stageSha256) &&
+                            j.originalSha256 != j.stageSha256 && supportDigest(j.undoSha256);
+        state = snapshot::diskSize(j.bytes) && (
+            ((j.phase == "copying" || j.phase == "cancelled") && empty && (j.sourceAnchor.empty() || anchored)) ||
+            ((j.phase == "prepared" || j.phase == "requested") && anchored && empty) ||
+            ((j.phase == "applying" || j.phase == "rolling_back" || j.phase == "published" ||
+              j.phase == "restored" || j.phase == "complete" || j.phase == "cancelled") && anchored && backed));
+    } else if (!j.sourceAnchor.empty() || !j.stageSha256.empty() || !j.undoSha256.empty()) return false;
     return validUuid(j.volume) && validNonce(j.card) && validNonce(j.operation) && validNonce(j.parentId) &&
-           !j.imageBuild.empty() && j.imageBuild.size() <= 104 && j.imageBuild.rfind("preview-", 0) == 0 &&
+           !j.imageBuild.empty() && j.imageBuild.size() <= 104 && (j.imageBuild.rfind("preview-", 0) == 0 || j.imageBuild.rfind("release-", 0) == 0) &&
            j.bytes > 0 && j.bytes <= 256ULL * 1024 * 1024 * 1024 && j.bytes % 4096 == 0 &&
            j.supportId.rfind("support-", 0) == 0 && j.supportId.size() <= 104 &&
            supportDigest(j.manifestSha256) && supportDigest(j.targetImage) && j.sourceIndex < kMaxSupportSources &&
-           phases.count(j.phase) && (j.originalSha256.empty() || supportDigest(j.originalSha256)) &&
-           ((j.phase == "copying" || j.phase == "cancelled") || supportDigest(j.originalSha256));
+           state;
 }
 
 std::string encodeSupport(const SupportUpdateJournal& j) {
     Json::Value v;
-    v["version"] = 1;
+    v["version"] = j.snapshot ? 2 : 1;
+    if (j.snapshot) {
+        v["source_anchor_sha256"] = j.sourceAnchor;
+        v["stage_sha256"] = j.stageSha256;
+        v["undo_sha256"] = j.undoSha256;
+    }
     v["volume"] = j.volume; v["card_id"] = j.card; v["operation"] = j.operation;
     v["parent_id"] = j.parentId; v["image_build"] = j.imageBuild; v["image_bytes"] = Json::UInt64(j.bytes);
     v["support_id"] = j.supportId; v["manifest_sha256"] = j.manifestSha256; v["target_image_sha256"] = j.targetImage;
@@ -735,7 +752,9 @@ std::string encodeSupport(const SupportUpdateJournal& j) {
 
 bool decodeSupport(const std::string& body, SupportUpdateJournal* output) {
     Json::Value v;
-    if (!parse(body, &v) || v.size() != 13 || !v["version"].isInt() || v["version"].asInt() != 1 ||
+    if (!parse(body, &v) || !v["version"].isInt() ||
+        !((v.size() == 13 && v["version"].asInt() == 1) ||
+          (v.size() == 16 && v["version"].asInt() == 2)) ||
         !v["image_bytes"].isUInt64() || !v["source_index"].isUInt())
         return false;
     for (const char* key : {"volume", "card_id", "operation", "parent_id", "image_build", "support_id",
@@ -745,6 +764,14 @@ bool decodeSupport(const std::string& body, SupportUpdateJournal* output) {
         v["parent_id"].asString(), v["image_build"].asString(), v["image_bytes"].asUInt64(),
         v["support_id"].asString(), v["manifest_sha256"].asString(), v["target_image_sha256"].asString(),
         v["original_sha256"].asString(), v["source_index"].asUInt(), v["phase"].asString()};
+    if (v["version"].asInt() == 2) {
+        for (const auto* key : {"source_anchor_sha256", "stage_sha256", "undo_sha256"})
+            if (!v[key].isString()) return false;
+        j.snapshot = true;
+        j.sourceAnchor = v["source_anchor_sha256"].asString();
+        j.stageSha256 = v["stage_sha256"].asString();
+        j.undoSha256 = v["undo_sha256"].asString();
+    }
     if (!validSupport(j)) return false;
     *output = std::move(j);
     return true;
@@ -837,10 +864,17 @@ bool SupportUpdateStore::save(const SupportUpdateJournal& journal, ImageResult* 
     return syncDirectory(private_, errors);
 }
 
+bool SupportUpdateStore::snapshotFits(int directory, uint64_t bytes) {
+    struct statvfs space{};
+    if (!snapshot::diskSize(bytes) || fstatvfs(directory, &space) || !space.f_frsize) return false;
+    const uint64_t need = bytes + snapshot::fileLimit + snapshot::reserve;
+    return uint64_t(space.f_bavail) >= need / space.f_frsize + (need % space.f_frsize != 0);
+}
+
 ImageResult SupportUpdateStore::begin(const SupportManifest& manifest, const std::string& manifestSha256,
                                       uint32_t sourceIndex, const std::string& operation,
                                       const std::string& expectedInstalledId,
-                                      SupportUpdateJournal* journal) const {
+                                      SupportUpdateJournal* journal, bool fast) const {
     SupportUpdateJournal previous; bool exists = false;
     auto result = read(&previous, &exists);
     if (!result.ok()) return result;
@@ -863,6 +897,10 @@ ImageResult SupportUpdateStore::begin(const SupportManifest& manifest, const std
     const auto build = base.phase == "cancelled" ? base.oldBuild : base.newBuild;
     SupportUpdateJournal value{volume_, card_, operation, expectedInstalledId, build, bytes,
         manifest.id, manifestSha256, manifest.kernelImage, "", sourceIndex, "copying"};
+    value.snapshot = fast;
+    if (fast && (!manifest.allowSnapshot || !snapshotFits(private_, bytes))) {
+        result.add("snapshot-private-space", manifest.allowSnapshot ? ENOSPC : EINVAL); return result;
+    }
     if (!validSupport(value) || manifest.sources[sourceIndex].imageBuild != build) {
         result.add("support-update-source-selection", ESTALE); return result;
     }
@@ -875,7 +913,7 @@ ImageResult SupportUpdateStore::begin(const SupportManifest& manifest, const std
         }
         downloads += package.bytes;
     }
-    const uint64_t required = bytes + downloads + 32ULL * 1024 * 1024;
+    const uint64_t required = (fast ? snapshot::fileLimit : bytes) + downloads + 32ULL * 1024 * 1024;
     if (space.f_frsize == 0 || static_cast<uint64_t>(space.f_bavail) <
         required / space.f_frsize + (required % space.f_frsize ? 1 : 0)) {
         result.add("support-update-space", ENOSPC); return result;
@@ -893,6 +931,35 @@ ImageResult SupportUpdateStore::copy(SupportUpdateJournal* journal, const Suppor
         journal->targetImage != manifest.kernelImage || manifest.sources.size() > kMaxSupportSources ||
         journal->sourceIndex >= manifest.sources.size() || !manifest.sources[journal->sourceIndex].hasPayloads()) {
         result.add("support-update-copy-admission", ESTALE); return result;
+    }
+    if (journal->snapshot) {
+        Slot image;
+        if (!manifest.allowSnapshot || !identify(images_, kRoot, &image, journal->parentId,
+                journal->imageBuild, journal->bytes, uuid_, false, &result, true) || !image.present) {
+            if (result.ok()) result.add("snapshot-source-selection", ESTALE);
+            return result;
+        }
+        const auto& source = manifest.sources[journal->sourceIndex];
+        if (source.imageBuild != journal->imageBuild) {
+            result.add("snapshot-source-family", ESTALE); return result;
+        }
+        result = verifyImageSupportFiles(image.descriptor.get(), journal->bytes, uuid_,
+                                         *source.payloads, true, source.kernelRelease);
+        if (result.ok()) {
+            Leases leases(result);
+            if (leases.add(image)) {
+                result.add("snapshot-source-anchor", snapshot::anchor(
+                    image.descriptor.get(), journal->bytes, &journal->sourceAnchor));
+                leases.check();
+            }
+            leases.release();
+        }
+        checkedClose(&image.descriptor, &result);
+        if (result.ok()) {
+            journal->phase = "prepared";
+            save(*journal, &result);
+        }
+        return result;
     }
     unique_fd stage(openat(images_, stagingName(*journal).c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     if (!stage.ok()) { result.add("support-update-stage-create", errno); return result; }
@@ -948,10 +1015,248 @@ bool supportMetadata(int descriptor, const std::string& uuid, const SupportUpdat
 }
 }  // namespace
 
+// Only the Android service publishes results. Maintenance cannot open the
+// installation for writes. Its report and its proposed changes are untrusted.
+ImageResult SupportUpdateStore::finishSnapshot(SupportUpdateJournal* j, const SupportManifest* manifest,
+                                                int update, const snapshot::Proof* proof, bool cancel,
+                                                SnapshotProgress progress, void* context) const {
+    ImageResult result;
+    if (!j || !j->snapshot || !admitted(*j) || !active(*j)) {
+        result.add("snapshot-journal", ESTALE); return result;
+    }
+    auto checkpoint = [&](const char* phase) {
+        return !checkpoint_ || checkpoint_(phase, context_);
+    };
+    auto report = [&](const char* phase, uint64_t done, uint64_t total) {
+        if (progress && (done == total || done % (8U << 20) == 0)) progress(phase, done, total, context);
+    };
+    const std::string targetName = "target-" + j->operation;
+    const std::string undoName = "undo-" + j->operation;
+    auto cleanup = [&]() {
+        // Only the private directory and the exact journal operation are
+        // eligible. Never remove recovery data from a mixed disk state.
+        if (!admitted(*j) || (j->hasRecovery() && j->phase != "published" && j->phase != "restored")) {
+            result.add("snapshot-keep-recovery", EBUSY); return false;
+        }
+        for (const auto& name : {targetName, undoName}) {
+            struct stat s{};
+            if (fstatat(private_, name.c_str(), &s, AT_SYMLINK_NOFOLLOW)) {
+                if (errno == ENOENT) continue;
+                result.add("snapshot-cleanup-stat", errno); return false;
+            }
+            if (s.st_nlink != 1 || !S_ISREG(s.st_mode) || s.st_uid != geteuid() || (s.st_mode & 0077)) {
+                result.add("snapshot-cleanup-owner", ESTALE); return false;
+            }
+            if (unlinkat(private_, name.c_str(), 0)) {
+                result.add("snapshot-cleanup", errno); return false;
+            }
+        }
+        return syncDirectory(private_, &result);
+    };
+    auto terminal = [&](bool success) {
+        if (!cleanup()) return false;
+        j->phase = success ? "complete" : "cancelled";
+        return save(*j, &result);
+    };
+    InstallationStore installed(images_, private_, volume_, card_, uuid_);
+    InstallationJournal base;
+    bool exists = false;
+    result = installed.read(&base, &exists);
+    if (!result.ok()) return result;
+    const auto id = InstallationStore::installedId(base);
+    const bool registered = id == j->operation;
+    if (!exists || InstallationStore::active(base) || (!registered && id != j->parentId) ||
+        (base.phase == "cancelled" ? base.oldBuild : base.newBuild) != j->imageBuild ||
+        (base.phase == "cancelled" ? base.oldBytes : base.newBytes) != j->bytes ||
+        (registered && (base.kind != "reinstall" || base.oldId != j->parentId || !j->hasRecovery()))) {
+        result.add("snapshot-installation-binding", ESTALE); return result;
+    }
+    if (j->phase == "published" || j->phase == "restored") {
+        if (registered != (j->phase == "published") || cancel == registered) {
+            result.add("snapshot-terminal-state", ESTALE); return result;
+        }
+        terminal(registered);
+        return result;
+    }
+    const bool initial = !j->hasRecovery();
+    if (initial && cancel) {
+        // Preparation and the early guest are strictly read-only on rootfs.
+        // Never try to open a blank or unrelated card for writing on cancel.
+        Slot original;
+        if (identify(images_, kRoot, &original, j->parentId, j->imageBuild, j->bytes,
+                     uuid_, false, &result, true) && !original.present)
+            result.add("snapshot-original-absent", ENOENT);
+        checkedClose(&original.descriptor, &result);
+        if (result.ok()) terminal(false);
+        return result;
+    }
+    if ((registered && cancel) || (!cancel && j->phase == "rolling_back") ||
+        (initial && (j->phase != "requested" || update < 0 || !proof || !proof->valid())) ||
+        (!initial && j->phase != "applying" && j->phase != "rolling_back")) {
+        result.add("snapshot-order", EINVAL); return result;
+    }
+    if (!cancel && (!manifest || !manifest->allowSnapshot || manifest->id != j->supportId ||
+        manifest->kernelImage != j->targetImage || manifest->rootUuid != uuid_ || manifest->packages.size() != 3 ||
+        j->sourceIndex >= manifest->sources.size() || !manifest->sources[j->sourceIndex].hasPayloads() ||
+        manifest->sources[j->sourceIndex].imageBuild != j->imageBuild)) {
+        result.add("snapshot-signed-support", ESTALE); return result;
+    }
+    if (initial && (!cleanup() || !snapshotFits(private_, j->bytes))) {
+        if (result.ok()) result.add("snapshot-private-space", ENOSPC);
+        return result;
+    }
+    Slot root, changes;
+    unique_fd target, undo;
+    struct stat directory{};
+    if (fstat(images_, &directory)) { result.add("snapshot-media", errno); return result; }
+    auto openSlot = [&](Slot* slot, int directoryFd, const char* name, int mode, uint64_t bytes) {
+        slot->descriptor.reset(openat(directoryFd, name, mode | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
+        if (!slot->descriptor.ok() || fstat(slot->descriptor.get(), &slot->identity)) {
+            result.add("snapshot-file-open", errno); return false;
+        }
+        const auto& s = slot->identity;
+        if (!S_ISREG(s.st_mode) || s.st_dev != directory.st_dev || s.st_nlink != 1 ||
+            s.st_size <= 0 || uint64_t(s.st_size) != bytes) {
+            result.add("snapshot-file-identity", ESTALE); return false;
+        }
+        slot->present = true;
+        return true;
+    };
+    auto openState = [&](unique_fd* out, const std::string& name) {
+        int mode = initial ? O_RDWR | O_CREAT | O_EXCL : O_RDONLY;
+        out->reset(openat(private_, name.c_str(), mode | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0600));
+        struct stat s{};
+        if (!out->ok() || fstat(out->get(), &s)) { result.add("snapshot-private-open", errno); return false; }
+        if (!S_ISREG(s.st_mode) || s.st_nlink != 1 || s.st_uid != geteuid() || (s.st_mode & 0077) ||
+            (initial && s.st_size != 0)) {
+            result.add("snapshot-private-owner", ESTALE); return false;
+        }
+        return true;
+    };
+    Leases leases(result);
+    const auto named = [&](const Slot& slot, int at, const char* name, bool unmodified) {
+        struct stat s{}, path{};
+        if (fstat(slot.descriptor.get(), &s) || fstatat(at, name, &path, AT_SYMLINK_NOFOLLOW)) return false;
+        return S_ISREG(s.st_mode) && s.st_nlink == 1 && same(s, path) && same(s, slot.identity) &&
+               (!unmodified || unchanged(s, slot.identity));
+    };
+    bool writing = false;
+    auto live = [&]() {
+        return leases.check() && named(root, images_, kRoot, !writing) &&
+               (!initial || named(changes, update, "changes.bin", true));
+    };
+    auto transaction = [&]() {
+        if (!openSlot(&root, images_, kRoot, O_RDWR, j->bytes)) return;
+        const int card = root.descriptor.get();
+        if (initial) {
+            if (!openSlot(&changes, update, "changes.bin", O_RDONLY, proof->bytes())) return;
+            if (changes.identity.st_ino == root.identity.st_ino) {
+                result.add("snapshot-aliased", EINVAL); return;
+            }
+            // libext2fs opens a new file description, so do this before
+            // acquiring the exclusive card lease. add() rechecks all times.
+            const auto& source = manifest->sources[j->sourceIndex];
+            ImageDetails details;
+            result = inspectBootImageDetails(card, j->bytes, uuid_, &details);
+            if (!result.ok()) return;
+            Json::Value marker, release, contract;
+            if (!parse(details.installationDocument, &marker) || marker["id"] != j->parentId ||
+                marker["build_id"] != j->imageBuild || !parse(details.releaseDocument, &release) ||
+                release["build_id"] != j->imageBuild || release["kernel_Image_sha256"] != source.releaseKernelImage ||
+                !parse(details.kernelContractDocument, &contract) ||
+                contract["kernel_Image_sha256"] != source.moduleKernelImage || contract["ELF_build_id"] != source.kernelElf ||
+                contract["BTF_sha256"] != source.kernelBtf || contract["kernel_release"] != source.kernelRelease) {
+                result.add("snapshot-source-contract", ESTALE); return;
+            }
+            result = verifyImageSupportFiles(card, j->bytes, uuid_, *source.payloads, true, source.kernelRelease);
+            if (!result.ok()) return;
+        }
+        if (!leases.add(root) || !leases.add(changes) || !openState(&target, targetName) || !openState(&undo, undoName)) return;
+        std::string recovery = j->undoSha256;
+        if (initial) {
+            std::string current;
+            result.add("snapshot-anchor", snapshot::anchor(card, j->bytes, &current));
+            if (!result.ok()) return;
+            if (current != j->sourceAnchor) { result.add("snapshot-original-changed", ESTALE); return; }
+            result.add("snapshot-build-private", snapshot::prepare(card, changes.descriptor.get(), target.get(),
+                undo.get(), j->bytes, *proof, &recovery, live, [&](uint64_t n, uint64_t b) {
+                    report("Preparing recovery in internal storage", n, b);
+                }));
+            if (!result.ok() || !syncDirectory(private_, &result)) return;
+            if (!checkpoint("snapshot-private-synced")) { result.add("snapshot-interrupt", EINTR); return; }
+        }
+        const snapshot::Bound binding{j->bytes, initial ? proof->original : j->originalSha256,
+                                      initial ? proof->target : j->stageSha256, recovery};
+        snapshot::Index table;
+        result.add("snapshot-verify-private", snapshot::verify(target.get(), undo.get(),
+            initial ? -1 : card, binding, &table, live, [&](uint64_t n, uint64_t b) {
+                report(initial ? "Checking recovery data" : "Checking interrupted update", n, b);
+            }));
+        if (!result.ok()) return;
+        if (!cancel) {
+            if (!supportMetadata(target.get(), uuid_, *j, *manifest, &result)) return;
+            result = verifyImageSupportFiles(target.get(), j->bytes, uuid_, manifest->packages);
+            if (!result.ok()) return;
+        }
+        if (!live() || !admitted(*j) || !installed.admitted(base)) {
+            result.add("snapshot-recheck", ESTALE); return;
+        }
+        if (initial || (cancel && j->phase != "rolling_back")) {
+            j->originalSha256 = binding.original;
+            j->stageSha256 = binding.target;
+            j->undoSha256 = binding.undo;
+            j->phase = cancel ? "rolling_back" : "applying";
+            if (!save(*j, &result)) return;
+        }
+        if (!checkpoint("snapshot-recovery-ready") || !admitted(*j) || !live()) {
+            result.add("snapshot-before-write", ESTALE); return;
+        }
+        writing = true;
+        result.add("snapshot-write", snapshot::apply(card, target.get(), undo.get(), table, !cancel, initial,
+            live, [&](uint64_t n, uint64_t b) {
+                report(cancel ? "Restoring Arch" : "Applying changed blocks", n, b);
+            }, checkpoint));
+        if (!result.ok()) return;
+        struct Readback {
+            SnapshotProgress progress;
+            void* context;
+            static void notify(uint64_t n, uint64_t total, void* ctx) noexcept {
+                const auto* self = static_cast<Readback*>(ctx);
+                if (self->progress) self->progress("Verifying the microSD card", n, total, self->context);
+            }
+        } callback{progress, context};
+        std::string digest;
+        if (!hashRegularFile(card, j->bytes, &digest, &result, "snapshot-final-read", -1,
+                             Readback::notify, &callback, HashRead::WholeImage)) return;
+        if (digest != (cancel ? j->originalSha256 : j->stageSha256) || !live() || !admitted(*j) ||
+            !installed.admitted(base) || !checkpoint("snapshot-readback")) {
+            result.add("snapshot-readback", ESTALE); return;
+        }
+        if (!cancel && !registered) {
+            InstallationJournal completed{volume_, card_, j->operation, "reinstall", "complete",
+                j->parentId, j->imageBuild, j->bytes, j->imageBuild, j->bytes};
+            if (!installed.save(completed, &result)) return;
+        }
+        if (!checkpoint("snapshot-registered") || !live()) {
+            result.add("snapshot-register", ESTALE); return;
+        }
+        j->phase = cancel ? "restored" : "published";
+        save(*j, &result);
+    };
+    if (result.ok()) transaction();
+    leases.release();
+    checkedClose(&changes.descriptor, &result);
+    checkedClose(&root.descriptor, &result);
+    checkedClose(&undo, &result);
+    checkedClose(&target, &result);
+    if (result.ok()) terminal(!cancel);
+    return result;
+}
+
 ImageResult SupportUpdateStore::publish(SupportUpdateJournal* journal, const SupportManifest& manifest,
                                        HashProgress progress, void* progressContext) const {
     ImageResult result;
-    if (!admitted(*journal) || (journal->phase != "requested" && journal->phase != "handoff") ||
+    if (journal->snapshot || !admitted(*journal) || (journal->phase != "requested" && journal->phase != "handoff") ||
         journal->supportId != manifest.id || journal->targetImage != manifest.kernelImage ||
         manifest.rootUuid != uuid_ || manifest.packages.size() != 3) {
         result.add("support-publish-admission", ESTALE); return result;
@@ -1052,6 +1357,7 @@ ImageResult SupportUpdateStore::publish(SupportUpdateJournal* journal, const Sup
 }
 
 ImageResult SupportUpdateStore::cancel(SupportUpdateJournal* journal) const {
+    if (journal->snapshot) return finishSnapshot(journal, nullptr, -1, nullptr, true);
     ImageResult result;
     if (!admitted(*journal) || !active(*journal)) {
         result.add("support-cancel-admission", EBUSY); return result;

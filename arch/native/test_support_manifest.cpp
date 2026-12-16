@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
     value["unexpected"] = 1;
     malformed(value);
     auto compact = root;
+    compact["workflow"] = "clone-before-update-v1";
     compact["schema_version"] = 2;
     compact["minimum_app_version"] = 4;
     auto& rows = compact["sources"];
@@ -185,6 +186,26 @@ int main(int argc, char** argv) {
     assert(result.sources.back().imageBuild == rows[rows.size() - 1]["image_build_id"].asString());
     assert(result.sources.back().payloads == result.sources.front().payloads);
     assert(result.sources.back().moduleKernelImage == result.sources.front().moduleKernelImage);
+    assert(!result.allowSnapshot);
+    auto fast = compact;
+    fast["workflow"] = "snapshot-or-clone-v1";
+    fast["schema_version"] = 3;
+    fast["minimum_app_version"] = 5;
+    fast["sources"][95]["image_build_id"] = "release-20261216.1";
+    auto current = encode(fast);
+    assert(!check(current, sign(key.get(), current), 4));
+    assert(check(current, sign(key.get(), current)) && result.allowSnapshot);
+    assert(result.sources[95].imageBuild == "release-20261216.1" &&
+           result.sources[95].payloads == result.sources[0].payloads);
+    auto wrongWorkflow = fast;
+    wrongWorkflow["workflow"] = "clone-before-update-v1";
+    malformed(wrongWorkflow);
+    wrongWorkflow = fast;
+    wrongWorkflow["minimum_app_version"] = 4;
+    malformed(wrongWorkflow);
+    wrongWorkflow = fast;
+    wrongWorkflow["schema_version"] = 2;
+    malformed(wrongWorkflow);
     auto boundary = packed;
     assert(boundary.size() <= archboot::kMaxSupportDocumentBytes);
     boundary.resize(archboot::kMaxSupportDocumentBytes, ' ');

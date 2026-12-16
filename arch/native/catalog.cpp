@@ -14,6 +14,8 @@ namespace archboot {
 namespace {
 constexpr char kDomain[] = "PurePixelArchCatalogV1";
 constexpr uint64_t kGiB = 1024ULL * 1024 * 1024;
+constexpr char kReleasePrefix[] =
+    "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/";
 constexpr char kDownloadPrefix[] =
     "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/";
 
@@ -41,7 +43,8 @@ bool digest(const Json::Value& value) {
 bool buildId(const Json::Value& value) {
     if (!value.isString()) return false;
     const auto text = value.asString();
-    if (text.size() < 9 || text.size() > 104 || text.rfind("preview-", 0) != 0) return false;
+    if (text.size() < 9 || text.size() > 104 ||
+        (text.rfind("preview-", 0) != 0 && text.rfind("release-", 0) != 0)) return false;
     if (!((text[8] >= 'a' && text[8] <= 'z') || (text[8] >= '0' && text[8] <= '9'))) return false;
     return std::all_of(text.begin() + 8, text.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
@@ -109,7 +112,8 @@ bool verifyCatalog(const std::string& document, const std::vector<uint8_t>& sign
             image.imageBytes < 8 * kGiB || image.imageBytes > 256 * kGiB || image.imageBytes % 4096 ||
             image.compressedBytes == 0 || image.compressedBytes > image.imageBytes)
             return fail("The Arch image size, filename or app requirement is invalid.");
-        image.downloadUrl = std::string(kDownloadPrefix) + image.filename + "/download";
+        image.downloadUrl = std::string(image.buildId.rfind("release-", 0) == 0 ?
+                                        kReleasePrefix : kDownloadPrefix) + image.filename + "/download";
         image.compressedSha256 = entry["compressed_sha256"].asString();
         image.imageSha256 = entry["image_sha256"].asString();
         candidate.images.push_back(std::move(image));

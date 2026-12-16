@@ -10,7 +10,7 @@
 namespace archboot {
 inline constexpr uint32_t kLegacySupportSources = 48;
 inline constexpr uint32_t kMaxSupportSources = 96;
-inline constexpr uint32_t kSupportReaderVersion = 4;
+inline constexpr uint32_t kSupportReaderVersion = 5;
 inline constexpr std::size_t kMaxSupportDocumentBytes = 2 * 1024 * 1024;
 
 struct SupportFile {
@@ -54,6 +54,7 @@ struct SupportManifest {
     std::vector<std::string> changes;
     std::vector<SupportSource> sources;
     std::vector<SupportPackage> packages;
+    bool allowSnapshot = false;  // Only an explicitly signed schema 3 route.
 };
 
 // The exact signed document is checked independently by Android and the
