@@ -64,6 +64,8 @@ public final class MainActivity extends Activity {
     private String pendingBuild;
     private Intent queuedOperation;
     private static final int IMPORT_IMAGE = 1;
+    private static final int IMPORT_SUPPORT = 2;
+    private static final int IMPORT_SUPPORT_COPY = 3;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!resumed) return;
@@ -382,7 +384,8 @@ public final class MainActivity extends Activity {
         if (install.installed && !install.managed && !repair && !pending)
             ui.text(storage, "Boot Arch does not manage this installation. Reinstall and removal are unavailable.",
                     14, ui.muted, 400, 8);
-        utilities(state, install, setup && install.installed, remove);
+        utilities(state, install, setup && install.installed, remove,
+                available && room && !pending && !repair && !install.requestPending);
     }
 
     private void confirmBoot(ArchInstall install) {
@@ -535,7 +538,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void utilities(ArchState state, ArchInstall install, boolean replace, boolean remove) {
+    private void utilities(ArchState state, ArchInstall install, boolean replace, boolean remove,
+                           boolean canImportSupport) {
         LinearLayout menu = ui.column();
         GradientDrawable bg = ui.shape(ui.surface, ui.narrow ? 21 : 24);
         bg.setStroke(Math.max(1, ui.dp(1)), ui.line);
@@ -543,6 +547,12 @@ public final class MainActivity extends Activity {
         entry(menu, R.drawable.arch_info, "Installation details",
                 install.installed ? "Image, support version and diagnostics" : "SD card and diagnostics",
                 ui.ink, () -> details(state, install));
+        if (canImportSupport) {
+            ui.divider(menu, 0);
+            actionButtons.add(entry(menu, R.drawable.arch_import, "Import support update",
+                    "Choose a matching support ZIP from Files", ui.ink,
+                    () -> confirmSupport(install, install.supportSnapshot, true)));
+        }
         if (replace || remove) {
             ui.divider(menu, 0);
             actionButtons.add(entry(menu, R.drawable.arch_tune, "Manage installation",
@@ -809,9 +819,9 @@ public final class MainActivity extends Activity {
         beginOperation(intent);
     }
     private void confirmSupport(ArchInstall install) {
-        confirmSupport(install, install.supportSnapshot);
+        confirmSupport(install, install.supportSnapshot, false);
     }
-    private void confirmSupport(ArchInstall install, boolean fast) {
+    private void confirmSupport(ArchInstall install, boolean fast, boolean imported) {
         final ArchSupportUpdate chosen = support;
         if (chosen == null) { message("Check for the matching support update first."); return; }
         final long copyBytes = install.supportFullCopyBytes > 0
@@ -824,23 +834,36 @@ public final class MainActivity extends Activity {
                     " of temporary space on the SD card.";
         AlertDialog.Builder prompt = new AlertDialog.Builder(this)
                 .setTitle(fast ? "Update Arch support?" : "Update using a full SD copy?")
-                .setMessage("Download " + size(chosen.downloadBytes) +
-                        " of support files. Your accounts, apps and files will be kept.\n\n" +
+                .setMessage((imported ? "Choose a support ZIP. Boot Arch will verify it and start the update. " :
+                        "Download " + size(chosen.downloadBytes) + " of support files. ") +
+                        "Your accounts, apps and files will be kept.\n\n" +
                         storage + " Temporary space is released after verification.\n\n" +
                         "Keep the card inserted and the tablet charged. When Android returns, tap " +
                         (fast ? "Finish update" : "Finish verification") +
                         " in Boot Arch or its notification.")
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Update and restart", (dialog, which) -> {
-                    Intent intent = operationIntent(install, InstallArchService.SUPPORT_UPDATE);
-                    intent.putExtra(InstallArchService.MANIFEST, chosen.manifestId);
-                    intent.putExtra(InstallArchService.SNAPSHOT, fast);
-                    beginOperation(intent);
+                .setPositiveButton(imported ? "Choose ZIP and update" : "Update and restart", (dialog, which) -> {
+                    if (!imported) {
+                        startSupport(install, chosen.manifestId, fast, null);
+                        return;
+                    }
+                    pendingImport = install;
+                    pendingBuild = chosen.manifestId;
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(picker, fast ? IMPORT_SUPPORT : IMPORT_SUPPORT_COPY);
                 });
         if (fast && copyBytes <= install.availableBytes) {
-            prompt.setNeutralButton("Use full SD copy", (dialog, which) -> confirmSupport(install, false));
+            prompt.setNeutralButton("Use full SD copy", (dialog, which) -> confirmSupport(install, false, imported));
         }
         prompt.show();
+    }
+    private void startSupport(ArchInstall install, String manifest, boolean fast, Uri file) {
+        Intent intent = operationIntent(install, InstallArchService.SUPPORT_UPDATE);
+        intent.putExtra(InstallArchService.MANIFEST, manifest);
+        intent.putExtra(InstallArchService.SNAPSHOT, fast);
+        if (file != null) intent.setData(file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        beginOperation(intent);
     }
     private void beginOperation(Intent intent) {
         if (renderedRunning) { message("Wait for the current Arch operation to finish."); return; }
@@ -853,7 +876,12 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == IMPORT_IMAGE) {
+        if (request == IMPORT_SUPPORT || request == IMPORT_SUPPORT_COPY) {
+            ArchInstall target = pendingImport; pendingImport = null;
+            String id = pendingBuild; pendingBuild = null;
+            if (result == RESULT_OK && data != null && data.getData() != null && target != null && id != null)
+                startSupport(target, id, request == IMPORT_SUPPORT, data.getData());
+        } else if (request == IMPORT_IMAGE) {
             ArchInstall target = pendingImport; pendingImport = null;
             if (result == RESULT_OK && data != null && data.getData() != null && target != null)
                 startInstall(target, pendingBytes, data.getData(), pendingBuild);

@@ -316,7 +316,155 @@ bool verifyPackageVersion(ext2_filsys fs, const SupportPackage& package,
     }
     return true;
 }
+// Inspect the two private, unmounted views independently of the result on the
+// removable card. Never follow links or open a device, socket or FIFO. Walk
+// iteratively and hash each name beside its metadata and contents. The digest
+// stays in this process and is discarded before any writes to the card.
+class PreservedFiles {
+    ext2_filsys fs_;
+    ImageResult& errors_;
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash_{EVP_MD_CTX_new(), EVP_MD_CTX_free};
+    std::unique_ptr<unsigned char[]> buffer_{new (std::nothrow) unsigned char[128 * 1024]};
+    std::vector<ext2_ino_t> pending_;
+    std::set<ext2_ino_t> directories_;
+    uint64_t remaining_ = 256ULL << 30;
+    size_t entries_ = 0;
+
+    bool add(const void* value, size_t count) {
+        if (EVP_DigestUpdate(hash_.get(), value, count) == 1) return true;
+        errors_.add("preserve-digest", EIO);
+        return false;
+    }
+    bool number(uint64_t value) { return add(&value, sizeof(value)); }
+    bool enqueue(ext2_ino_t inode, const char* name, size_t length) {
+        if (!inode || !length || length > 255 || ++entries_ > 1000000 ||
+            std::memchr(name, 0, length) || std::memchr(name, '/', length)) {
+            errors_.add("preserve-entry", EINVAL); return false;
+        }
+        if (!number(length) || !add(name, length)) return false;
+        pending_.push_back(inode);
+        return true;
+    }
+    static int child(ext2_ino_t, int kind, ext2_dir_entry* item, int, int, char*, void* data) {
+        auto& self = *static_cast<PreservedFiles*>(data);
+        if (kind == DIRENT_DOT_FILE || kind == DIRENT_DOT_DOT_FILE) return 0;
+        if (kind != DIRENT_OTHER_FILE) {
+            self.errors_.add("preserve-directory-entry", EINVAL); return DIRENT_ABORT;
+        }
+        return self.enqueue(item->inode, item->name, ext2fs_dirent_name_len(item)) ? 0 : DIRENT_ABORT;
+    }
+    bool content(ext2_ino_t inode, ext2_inode* meta) {
+        uint64_t bytes = EXT2_I_SIZE(meta);
+        if (bytes > remaining_ || (LINUX_S_ISLNK(meta->i_mode) && (!bytes || bytes > 4096))) {
+            errors_.add("preserve-size", EFBIG); return false;
+        }
+        remaining_ -= bytes;
+        if (!number(bytes)) return false;
+        if (LINUX_S_ISLNK(meta->i_mode) && ext2fs_is_fast_symlink(meta)) {
+            if (bytes > sizeof(meta->i_block)) {
+                errors_.add("preserve-symlink", EBADMSG); return false;
+            }
+            return add(meta->i_block, static_cast<size_t>(bytes));
+        }
+        ext2_file_t file = nullptr;
+        errors_.add("preserve-open", ext2fs_file_open(fs_, inode, 0, &file));
+        if (!errors_.ok()) return false;
+        while (bytes && errors_.ok()) {
+            unsigned want = static_cast<unsigned>(std::min<uint64_t>(bytes, 128 * 1024));
+            unsigned got = 0;
+            errors_.add("preserve-read", ext2fs_file_read(file, buffer_.get(), want, &got));
+            if (!got || got > want) errors_.add("preserve-length", EIO);
+            if (!errors_.ok() || !add(buffer_.get(), got)) break;
+            bytes -= got;
+        }
+        errors_.add("preserve-close", ext2fs_file_close(file));
+        return errors_.ok();
+    }
+    bool visit(ext2_ino_t inode) {
+        ext2_inode_large info{};
+        auto* meta = reinterpret_cast<ext2_inode*>(&info);
+        errors_.add("preserve-inode", ext2fs_read_inode_full(fs_, inode, meta, sizeof(info)));
+        if (!errors_.ok()) return false;
+        if (!number(info.i_mode) || !number(inode_uid(info)) || !number(inode_gid(info)) ||
+            !number(info.i_links_count) || !number(info.i_mtime) || !number(info.i_mtime_extra))
+            return false;
+        if (LINUX_S_ISREG(info.i_mode) || LINUX_S_ISLNK(info.i_mode)) return content(inode, meta);
+        if (LINUX_S_ISSOCK(info.i_mode) || LINUX_S_ISFIFO(info.i_mode)) return true;
+        if (!LINUX_S_ISDIR(info.i_mode) || !directories_.insert(inode).second) {
+            errors_.add("preserve-type", EINVAL); return false;
+        }
+        errors_.add("preserve-directory", ext2fs_dir_iterate2(fs_, inode, 0, nullptr, child, this));
+        return errors_.ok() && number(0);
+    }
+
+public:
+    PreservedFiles(ext2_filsys fs, ImageResult& errors) : fs_(fs), errors_(errors) {}
+    void calculate(std::string* result) {
+        if (!buffer_ || !hash_ || EVP_DigestInit_ex(hash_.get(), EVP_sha256(), nullptr) != 1) {
+            errors_.add("preserve-start", ENOMEM); return;
+        }
+        // Same offline paths as initramfs/support-apply.py protected().
+        for (const std::string path : {"etc/passwd", "etc/group", "etc/shadow", "etc/gshadow",
+                "etc/fstab", "etc/hostname", "etc/machine-id", "etc/modprobe.d/tb132fu-native-bluetooth.conf",
+                "home", "root", "var/lib/bluetooth", "var/lib/NetworkManager",
+                "var/lib/AccountsService", "var/lib/tb132fu/board-calibration"}) {
+            ext2_ino_t parent = EXT2_ROOT_INO;
+            if (!number(path.size()) || !add(path.data(), path.size())) return;
+            for (size_t start = 0; ; ) {
+                auto end = path.find('/', start);
+                auto name = path.substr(start, end - start);
+                ext2_ino_t inode = 0;
+                auto rc = ext2fs_lookup(fs_, parent, name.c_str(), static_cast<int>(name.size()), nullptr, &inode);
+                if (rc == EXT2_ET_FILE_NOT_FOUND) {
+                    if (!number(0)) return;
+                    break;
+                }
+                if (rc) { errors_.add("preserve-lookup", rc); return; }
+                if (end == std::string::npos) {
+                    if (!enqueue(inode, name.data(), name.size())) return;
+                    break;
+                }
+                ext2_inode info{};
+                errors_.add("preserve-parent", ext2fs_read_inode(fs_, inode, &info));
+                if (!errors_.ok()) return;
+                if (!LINUX_S_ISDIR(info.i_mode) || inode_uid(info) || inode_gid(info) || info.i_mode & 0022) {
+                    errors_.add("preserve-parent-owner", ESTALE); return;
+                }
+                start = end + 1;
+                parent = inode;
+            }
+            while (!pending_.empty()) {
+                const auto inode = pending_.back();
+                pending_.pop_back();
+                if (!visit(inode)) return;
+            }
+        }
+        unsigned char raw[32];
+        unsigned count = 0;
+        if (EVP_DigestFinal_ex(hash_.get(), raw, &count) != 1 || count != sizeof(raw)) {
+            errors_.add("preserve-end", EIO); return;
+        }
+        *result = hex(raw, count);
+    }
+};
+
 }  // namespace
+
+ImageResult hashImagePreservedFiles(int fd, uint64_t bytes, const std::string& uuid, std::string* digest) {
+    ImageResult result;
+    digest->clear();
+    struct stat before{}, after{};
+    if (fstat(fd, &before)) { result.add("preserve-stat", errno); return result; }
+    Filesystem filesystem(fd, result, false);
+    if (filesystem.open(bytes, uuid, true)) {
+        PreservedFiles(filesystem.fs, result).calculate(digest);
+        if (result.ok() && digest->empty()) result.add("preserve-empty", EIO);
+    }
+    filesystem.close();
+    if (fstat(fd, &after)) result.add("preserve-recheck", errno);
+    else if (!sameFile(before, after)) result.add("preserve-changed", ESTALE);
+    return result;
+}
 
 bool hashRegularFile(int descriptor, uint64_t bytes, std::string* digest,
                      ImageResult* result, const char* operation, int index,

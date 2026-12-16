@@ -135,13 +135,28 @@ public final class InstallArchService extends Service {
                 ArchSupportUpdate support = SupportClient.current(this, backend);
                 if (support == null || !support.manifestId.equals(intent.getStringExtra(MANIFEST)))
                     throw new IOException("The support update changed. Check its details again.");
-                for (ArchSupportPackage item : support.packages) {
-                    try (ParcelFileDescriptor verified = obtainDownload(
-                            reset -> backend.openSupportDownload(support.manifestId, item.role, reset),
-                            item.bytes, item.sha256, item.downloadUrl, null, "Arch support")) {
-                        checkCancellation();
+                if (intent.getData() != null) {
+                    Uri bundle = intent.getData();
+                    if (!"content".equals(bundle.getScheme())) throw new IOException("Select a ZIP in Files.");
+                    SupportBundle.read(getContentResolver().openInputStream(bundle), support.packages,
+                            role -> new ParcelFileDescriptor.AutoCloseOutputStream(
+                                    backend.openSupportDownload(support.manifestId, role, true)),
+                            (done, total) -> {
+                                checkCancellation();
+                                update("Importing Arch support", done, total, true);
+                            });
+                } else {
+                    for (ArchSupportPackage item : support.packages) {
+                        try (ParcelFileDescriptor verified = obtainDownload(
+                                reset -> backend.openSupportDownload(support.manifestId, item.role, reset),
+                                item.bytes, item.sha256, item.downloadUrl, null, "Arch support")) {
+                            checkCancellation();
+                        }
                     }
                 }
+                checkCancellation();
+                update("Preparing Arch support", 0, 0, false);
+                Log.i("PurePixelArch", "Support files verified. Starting local update.");
                 submitted = true;
                 nativeId = intent.getBooleanExtra(SNAPSHOT, false)
                         ? backend.updateSupportSnapshot(volume, selected, support.manifestId, installed)
@@ -225,13 +240,6 @@ public final class InstallArchService extends Service {
         if (cancelled.get()) throw new IOException("Setup cancelled.");
     }
 
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        final char[] alphabet = "0123456789abcdef".toCharArray();
-        for (byte value : bytes) { result.append(alphabet[(value & 255) >>> 4]); result.append(alphabet[value & 15]); }
-        return result.toString();
-    }
-
     private interface CacheFile { ParcelFileDescriptor open(boolean reset) throws Exception; }
 
     private ParcelFileDescriptor obtainPackage(IArchBootService backend, ArchCatalog catalog,
@@ -256,7 +264,7 @@ public final class InstallArchService extends Service {
                         digest.update(buffer, 0, bytes); update("Checking saved " + label, count, expectedBytes, true);
                     }
                 }
-                if (count == expectedBytes && hex(digest.digest()).equals(expectedSha256)) {
+                if (count == expectedBytes && SupportBundle.hex(digest.digest()).equals(expectedSha256)) {
                     Os.lseek(saved.getFileDescriptor(), 0, OsConstants.SEEK_SET);
                     return saved;
                 }
@@ -289,7 +297,7 @@ public final class InstallArchService extends Service {
                     output.write(buffer, 0, bytes); digest.update(buffer, 0, bytes); count += bytes;
                     update(phase, count, expectedBytes, true);
                 }
-                if (count != expectedBytes || !hex(digest.digest()).equals(expectedSha256))
+                if (count != expectedBytes || !SupportBundle.hex(digest.digest()).equals(expectedSha256))
                     throw new IOException("The download could not be verified. Download the matching TB132FU package again.");
                 output.flush(); output.getFD().sync();
             }

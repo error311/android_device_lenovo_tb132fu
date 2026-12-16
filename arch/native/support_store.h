@@ -35,6 +35,8 @@ public:
                        std::string card, std::string rootUuid);
     ImageResult read(SupportUpdateJournal* journal, bool* exists) const;
     static bool snapshotFits(int directory, uint64_t bytes);
+    ImageResult releasePayloads(const SupportUpdateJournal& journal, const SupportManifest& manifest,
+                                int update, int packages, int downloads, const snapshot::Proof* changes) const;
     using SnapshotProgress = void (*)(const char*, uint64_t, uint64_t, void*) noexcept;
     ImageResult finishSnapshot(SupportUpdateJournal* journal, const SupportManifest* manifest,
                                int update, const snapshot::Proof* proof, bool cancel,

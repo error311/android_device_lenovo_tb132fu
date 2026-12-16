@@ -978,9 +978,45 @@ class ArchBoot final : public BnArchBootService {
             return errors;
         };
         const auto errors = work();
-        finishJob(errors, errors.ok() ? (cancelling ? "Your original Arch installation has been kept." :
-            journal.phase == "complete" ? "Arch support is updated. Your accounts, apps and files have been kept." :
-            "Ready to restart and apply the verified Arch support update.") : "");
+        bool released = true;
+        if (errors.ok() && (journal.phase == "complete" || journal.phase == "cancelled") &&
+            sameMedia(context) && noBootRequest(context)) {
+            // Cancelling must still work when the old signed manifest has
+            // become unavailable. Cleanup is separate from the install result.
+            if (!cancelling || loadSupport(journal.manifestSha256, &manifest, &document, &signature)) {
+                unique_fd dir = supportDirectory(context.media.get(), journal.operation);
+                unique_fd packages = dir.ok() ? childDirectory(dir.get(), "packages", false, 0755) : unique_fd{};
+                unique_fd downloads = privateDirectory("downloads", "", false);
+                archboot::snapshot::Proof proof;
+                const archboot::snapshot::Proof* selected = nullptr;
+                if (journal.snapshot && dir.ok()) {
+                    std::string text;
+                    Json::Value report;
+                    if (readSmallAt(dir.get(), "result.json", 16384, &text, false) && parseObject(text, &report) &&
+                        report["operation"] == journal.operation && report["manifest_sha256"] == journal.manifestSha256 &&
+                        report["status"] == "READY_FOR_ANDROID_VERIFICATION" &&
+                        archboot::snapshotProof(journal, report, &proof)) selected = &proof;
+                }
+                progress("Removing temporary support files");
+                const auto cleanup = updates.releasePayloads(journal, manifest, dir.get(), packages.get(),
+                                                             downloads.get(), selected);
+                if (!cleanup.ok()) {
+                    released = false;
+                    for (size_t i = 0; i < cleanup.count; ++i)
+                        ALOGW("Arch temporary file phase=%s error=%lld", cleanup.failures[i].operation,
+                              static_cast<long long>(cleanup.failures[i].code));
+                }
+            }
+        }
+        std::string message;
+        if (errors.ok()) {
+            if (cancelling) message = "Your original Arch installation has been kept.";
+            else if (journal.phase == "complete")
+                message = "Arch support is updated. Your accounts, apps and files have been kept.";
+            else message = "Ready to restart and apply the verified Arch support update.";
+            if (!released) message += " Some temporary files could not be removed.";
+        }
+        finishJob(errors, message);
     }
     bool startOperation(const std::string& uuid, const std::string& kind, std::string* token) {
         if (operation_.running || !nonce(token)) return false;

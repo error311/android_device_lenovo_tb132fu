@@ -77,6 +77,9 @@ ImageResult verifyImageSupportFiles(int descriptor, uint64_t bytes, const std::s
                                    const std::vector<SupportPackage>& packages,
                                    bool allowJournalRecovery = false,
                                    const std::string& sourceKernelRelease = {});
+// Compare offline user and account data in the private original and proposed views.
+ImageResult hashImagePreservedFiles(int fd, uint64_t bytes, const std::string& uuid,
+                                    std::string* digest);
 // Stamp only a fresh checked staging image. Existing identities are never overwritten.
 ImageResult stampImageInstallation(int descriptor, uint64_t bytes, const std::string& uuid,
                                    const std::string& document);

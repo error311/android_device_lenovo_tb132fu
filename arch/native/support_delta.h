@@ -149,9 +149,9 @@ inline bool recognized(const unsigned char* got, const unsigned char* a, const u
 
 // Build a sparse full target and all old changed bytes on internal storage.
 // Together they reconstruct the entire original. No write to the SD image.
-template<class Live, class Progress>
+template<class Live, class Progress, class Preserved>
 int prepare(int card, int changes, int target, int undo, uint64_t bytes, const Proof& proof,
-            std::string* undoHash, Live live, Progress progress) {
+            std::string* undoHash, Live live, Progress progress, Preserved preserved) {
     if (!proof.valid() || !diskSize(bytes)) return EBADMSG;
     Index table;
     int rc = table.load(changes, bytes);
@@ -165,38 +165,40 @@ int prepare(int card, int changes, int target, int undo, uint64_t bytes, const P
     if (!s.ok()) return ENOMEM;
     Hash input, bundle, recovery;
     static const std::array<unsigned char, window> zero{};
-    size_t cursor = 0;
+    // Keep the card scan strictly sequential. The private copy lets us read
+    // the original filesystem with libext2fs without reopening the leased SD
+    // file, or trusting a result recorded on removable storage.
     for (uint64_t pos = 0; pos < bytes; pos += window) {
         if (!live()) return ESTALE;
         progress(pos, bytes);
         if ((rc = readAt(card, s.data.get(), window, pos))) return rc;
         if (!input.add(s.data.get(), window)) return EIO;
-        const size_t end = table.limit(cursor, pos + window);
-        if (cursor < end) {
-            const auto length = (end - cursor) * block;
-            if ((rc = readAt(changes, s.changed.get(), length, uint64_t(cursor) * block))) return rc;
-            if (!bundle.add(s.changed.get(), length)) return EIO;
-            for (size_t i = cursor; i < end; ++i) {
-                auto* destination = s.data.get() + (table.offset(i) - pos);
-                auto* old = s.prior.get() + (i - cursor) * block;
-                auto* next = s.changed.get() + (i - cursor) * block;
-                if (!std::memcmp(destination, next, block)) return EBADMSG;
-                std::memcpy(old, destination, block);
-                std::memcpy(destination, next, block);
-            }
-            if (!recovery.add(s.prior.get(), length)) return EIO;
-            if ((rc = writeAt(undo, s.prior.get(), length, uint64_t(cursor) * block))) return rc;
-            cursor = end;
-        }
         if (std::memcmp(s.data.get(), zero.data(), window) &&
             (rc = writeAt(target, s.data.get(), window, pos))) return rc;
     }
     progress(bytes, bytes);
-    if (cursor != table.count() || !bundle.add(table.encoded.data(), table.encoded.size()) ||
+    if (input.finish() != proof.original || !live()) return ESTALE;
+    if (!preserved(target, false) || !live()) return EBADMSG;
+    for (size_t i = 0; i < table.count();) {
+        if (!live()) return ESTALE;
+        const size_t end = table.runEnd(i);
+        const size_t n = (end - i) * block;
+        const uint64_t fileOffset = uint64_t(i) * block;
+        if ((rc = readAt(target, s.prior.get(), n, table.offset(i))) ||
+            (rc = readAt(changes, s.changed.get(), n, fileOffset))) return rc;
+        if (!bundle.add(s.changed.get(), n) || !recovery.add(s.prior.get(), n)) return EIO;
+        for (size_t off = 0; off < n; off += block)
+            if (!std::memcmp(s.prior.get() + off, s.changed.get() + off, block)) return EBADMSG;
+        if ((rc = writeAt(undo, s.prior.get(), n, fileOffset)) ||
+            (rc = writeAt(target, s.changed.get(), n, table.offset(i)))) return rc;
+        i = end;
+    }
+    if (!bundle.add(table.encoded.data(), table.encoded.size()) ||
         !recovery.add(table.encoded.data(), table.encoded.size()) ||
-        bundle.finish() != proof.changes || input.finish() != proof.original) return EBADMSG;
+        bundle.finish() != proof.changes) return EBADMSG;
     if ((rc = writeAt(undo, table.encoded.data(), table.encoded.size(), table.tail())) ||
         (rc = durable(undo)) || (rc = durable(target))) return rc;
+    if (!preserved(target, true) || !live()) return EBADMSG;
     *undoHash = recovery.finish();
     return digest(*undoHash) && live() ? 0 : EIO;
 }
