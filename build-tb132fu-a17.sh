@@ -112,7 +112,7 @@ while IFS=$'\t' read -r kind name path expected extra; do
             fi
             if [[ "$name" == kernel-k1-boot ]]; then
                 [[ -z "$native_kernel_boot_path" ]] || {
-                    echo 'Duplicate native K1 boot input.' >&2
+                    echo 'Duplicate shared kernel boot input.' >&2
                     exit 1
                 }
                 native_kernel_boot_path=$path
@@ -134,15 +134,61 @@ while IFS=$'\t' read -r kind name path expected extra; do
     esac
 done <"$source_lock"
 
-# An explicit immutable native input selects the qualified unlocked K1 input.
+# Select the exact signed-off shared kernel input by digest.
 # Keep the ordinary R6/K52 locked-root input and its exact hash unchanged.
 if [[ -n "$native_kernel_boot_path" ]]; then
     [[ "$locked_radio_trial" == true && -n "${locked_file_paths[native-k1-source-checkpoint]:-}" ]] || {
-        echo 'Native K1 requires the qualified radio profile and a pinned source checkpoint.' >&2
+        echo 'A native kernel requires the qualified radio profile and a pinned source checkpoint.' >&2
         exit 1
     }
     native_kernel_input=true
-    accepted_kernel_number=K1
+    # The K1 names in old locks are stable artifact IDs. They do not
+    # describe uname. Use the selected kernel even on an Android-only update.
+    accepted_kernel_number=native
+    if [[ -n "${locked_file_paths[native-kernel-selection]:-}" ]]; then
+        accepted_kernel_number=$(python3 -B - \
+            "$project_root/${locked_file_paths[native-kernel-selection]}" \
+            "${locked_file_hashes[native-kernel-selection]}" \
+            "$project_root/${locked_file_paths[native-k1-source-checkpoint]}" \
+            "${locked_file_hashes[native-k1-source-checkpoint]}" \
+            "$native_kernel_boot_sha256" "$script_dir/arch/config/support-v1.json" <<'PY_KERNEL'
+from pathlib import Path
+import hashlib, json, re, sys
+
+
+def locked(filename, expected):
+    raw = Path(filename).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise SystemExit("TB132FU native release receipt changed")
+    return json.loads(raw)
+
+
+plan = locked(sys.argv[1], sys.argv[2])
+boot = locked(sys.argv[3], sys.argv[4])["kernel"]
+target = json.loads(Path(sys.argv[6]).read_bytes())["target"]
+number = plan["kernel_number"]
+name = plan["kernel_release"]
+if not (re.fullmatch(r"K[1-9][0-9]*", number)
+        and name == plan["linux_version"] + "-tb132fu-" + number
+        and boot["kernel_selection_sha256"] == sys.argv[2]
+        and boot["kernel_number"] == number
+        and boot["kernel_release"] == target["kernel_release"] == name
+        and boot["build_date_utc"] == plan["build_date_utc"]
+        and boot["Image_gz_sha256"] == target["kernel_image_sha256"]
+        and boot["ELF_build_id"] == target["kernel_elf_build_id"]
+        and boot["BTF_sha256"] == target["kernel_btf_sha256"]
+        and boot["boot_sha256"] == sys.argv[5]):
+    raise SystemExit("TB132FU kernel, boot and Arch release inputs disagree")
+print("TB132FU native kernel", name, "built", plan["build_date_utc"], file=sys.stderr)
+print(number)
+PY_KERNEL
+        ) || exit 1
+    elif [[ -e "$script_dir/arch/config/support-v1.json" ]] &&
+         ! python3 -B -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["schema_version"] in (1, 2) else 1)' \
+              "$script_dir/arch/config/support-v1.json"; then
+        echo 'Missing the kernel selection for this Boot Arch release.' >&2
+        exit 1
+    fi
     accepted_kernel_artifact=kernel-k1-boot
     kernel_boot_path=$native_kernel_boot_path
     expected_boot_sha256=$native_kernel_boot_sha256
@@ -174,9 +220,11 @@ fi
     exit 1
 }
 prebuilt_boot_source=${TB132FU_PREBUILT_BOOT_IMAGE:-$project_root/$kernel_boot_path}
-prebuilt_boot_staged=$script_dir/prebuilt-local/boot-k${accepted_kernel_number}.img
 if [[ "$native_kernel_input" == true ]]; then
+    # Stable staging filename required by existing BoardConfig and rollback tools.
     prebuilt_boot_staged=$script_dir/prebuilt-local/boot-k1.img
+else
+    prebuilt_boot_staged=$script_dir/prebuilt-local/boot-k${accepted_kernel_number}.img
 fi
 jobs=${TB132FU_BUILD_JOBS:-4}
 go_limit=${TB132FU_GOMEMLIMIT:-40GiB}
