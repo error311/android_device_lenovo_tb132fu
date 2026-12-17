@@ -2,6 +2,7 @@ package org.purepixel.arch;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -27,8 +28,10 @@ import android.widget.TextView;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.purepixel.arch.control.ArchInstall;
@@ -42,10 +45,14 @@ public final class MainActivity extends Activity {
     private LinearLayout content;
     private LinearLayout cards;
     private ArchUi ui;
+    private ArchState lastState;
+    private String lastProblem;
+    private final Runnable reflow = this::reflowCards;
     private Button refreshButton;
     private boolean busy;
     private ArchCatalog catalog;
     private ArchSupportUpdate support;
+    private UpdateCheck pendingCheck;
     private boolean checkingUpdates, updateCheckCompleted;
     private String updateCheckProblem;
     private TextView updateStatus;
@@ -87,7 +94,7 @@ public final class MainActivity extends Activity {
             updateCheckCompleted = saved.getBoolean("updates_checked");
             updateCheckProblem = saved.getString("updates_problem");
         }
-        ui = new ArchUi(this);
+        ui = new ArchUi(this, getWindowManager().getCurrentWindowMetrics().getBounds().width());
         getWindow().setDecorFitsSystemWindows(false);
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -96,7 +103,7 @@ public final class MainActivity extends Activity {
         scroll.setBackgroundColor(ui.paper);
         FrameLayout frame = new FrameLayout(this);
         content = ui.column();
-        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(ui.dp(ui.bodyWidth),
+        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(ui.bodyPixels,
                 WRAP_CONTENT, Gravity.CENTER_HORIZONTAL);
         frame.addView(content, bounds);
         scroll.addView(frame);
@@ -104,13 +111,6 @@ public final class MainActivity extends Activity {
             android.graphics.Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            int room = getWindowManager().getCurrentWindowMetrics().getBounds().width() -
-                    bars.left - bars.right - ui.dp(ui.edge * 2);
-            int width = Math.max(1, Math.min(ui.dp(ui.bodyWidth), room));
-            if (bounds.width != width) {
-                bounds.width = width;
-                content.setLayoutParams(bounds);
-            }
             return insets;
         });
         content.setPadding(0, ui.dp(8), 0, ui.dp(24));
@@ -129,14 +129,54 @@ public final class MainActivity extends Activity {
         ui.add(content, header, 0);
         cards = ui.column();
         ui.add(content, cards, ui.narrow ? 10 : 16);
-        ui.text(cards, getString(R.string.checking), 16, ui.muted, 450, 24);
+        Object retained = getLastNonConfigurationInstance();
+        ui.text(cards, getString(retained instanceof UpdateCheck ? R.string.checking_updates :
+                R.string.checking), 16, ui.muted, 450, 24);
+        // The same Activity can survive a freeform resize. This frame is inside
+        // the scroll view's system-bar padding, so its width is already inset.
+        frame.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int available = right - left;
+            if (available <= 0 || available == oldRight - oldLeft || isDestroyed()) return;
+            ArchUi next = new ArchUi(this, available);
+            if (bounds.width != next.bodyPixels) {
+                bounds.width = next.bodyPixels;
+                content.setLayoutParams(bounds);
+            }
+            ArchUi previous = ui;
+            ui = next;
+            // Within a layout the existing views resize in place, including the artwork.
+            if (next.narrow == previous.narrow && next.compact == previous.compact &&
+                    next.columns == previous.columns && next.inlineUpdates == previous.inlineUpdates) return;
+            if (next.compact != previous.compact) {
+                title.setTextSize(next.compact ? 21 : 25);
+                title.setLetterSpacing(next.compact ? 0f : -.025f);
+            }
+            if (next.narrow != previous.narrow) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) cards.getLayoutParams();
+                lp.topMargin = next.dp(next.narrow ? 10 : 16);
+                cards.setLayoutParams(lp);
+            }
+            // Replace the cards outside the current layout pass.
+            handler.removeCallbacks(reflow);
+            handler.post(reflow);
+        });
         setContentView(scroll);
+        if (retained instanceof UpdateCheck check) observeCheck(check);
         WindowInsetsController systemBars = getWindow().getInsetsController();
         if (systemBars != null) systemBars.setSystemBarsAppearance(ui.night ? 0 : light, light);
     }
 
+    @Override public Object onRetainNonConfigurationInstance() {
+        return pendingCheck;
+    }
+
     @Override public void onResume() {
-        super.onResume(); resumed = true; refresh(); handler.postDelayed(tick, 500);
+        super.onResume();
+        resumed = true;
+        // A check may have completed while the window was in the background.
+        if (updateCheckCompleted) pendingCheck = null;
+        refresh();
+        handler.postDelayed(tick, 500);
     }
     @Override public void onPause() { resumed = false; handler.removeCallbacks(tick); super.onPause(); }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
@@ -218,6 +258,9 @@ public final class MainActivity extends Activity {
     }
 
     private void problem(String explanation) {
+        handler.removeCallbacks(reflow);
+        lastState = null;
+        lastProblem = explanation;
         clearDashboard(false);
         LinearLayout banner = ui.banner(cards);
         ui.heading(banner, "Arch unavailable");
@@ -232,12 +275,32 @@ public final class MainActivity extends Activity {
         }
         InstallArchService.Snapshot snapshot = InstallArchService.snapshot();
         boolean nativeRunning = state.operation != null && state.operation.running;
+        handler.removeCallbacks(reflow);
         clearDashboard(snapshot.running || nativeRunning || operationStarting);
         if (nativeRunning && !snapshot.running && !operationStarting) {
             Intent monitor = new Intent(this, InstallArchService.class).setAction(InstallArchService.MONITOR);
             monitor.putExtra(InstallArchService.OPERATION, state.operation.id);
             startForegroundService(monitor);
         }
+        lastState = state;
+        lastProblem = null;
+        drawCards(state, snapshot);
+    }
+
+    // A layout change must never restart a service, read the card or replay a queued action.
+    private void reflowCards() {
+        if (isDestroyed() || isFinishing()) return;
+        boolean locked = !refreshButton.isEnabled();
+        if (lastState != null) {
+            clearDashboard(renderedRunning);
+            drawCards(lastState, InstallArchService.snapshot());
+        } else if (lastProblem != null) {
+            problem(lastProblem);
+        }
+        if (locked) lockActions();
+    }
+
+    private void drawCards(ArchState state, InstallArchService.Snapshot snapshot) {
         if (renderedRunning) {
             showProgress(state, snapshot);
             return;
@@ -510,11 +573,11 @@ public final class MainActivity extends Activity {
         if (updateCheckCompleted && updateCheckProblem != null)
             ui.text(panel, updateCheckProblem, 14, ui.bad, 400, 8);
         boolean needsPermission = !notificationsEnabled();
-        boolean inline = needsPermission && ui.columns && ui.bodyWidth >= 1040 &&
-                getResources().getConfiguration().fontScale <= 1.1f;
+        boolean inline = needsPermission && ui.inlineUpdates;
         LinearLayout buttons = inline ? ui.row() : panel;
         if (inline) ui.add(panel, buttons, 0);
-        updateCheckButton = action(buttons, getString(R.string.check_updates), R.drawable.arch_refresh, false, this::checkUpdates);
+        updateCheckButton = action(buttons, getString(checkingUpdates ? R.string.checking_updates :
+                R.string.check_updates), R.drawable.arch_refresh, false, this::checkUpdates);
         if (needsPermission) {
             Button b = action(buttons, "Enable notifications", R.drawable.arch_bell, false, this::enableNotifications);
             b.setBackground(ui.tap(0, 24));
@@ -888,39 +951,63 @@ public final class MainActivity extends Activity {
             pendingBuild = null;
         }
     }
+    // Window mode changes may replace an Activity mid-check. Keep only the result
+    // of this user request across recreation. Install and boot actions stay separate.
+    private static final class UpdateCheck {
+        final CompletableFuture<String> result;
+
+        UpdateCheck(Context app, ExecutorService worker) {
+            result = CompletableFuture.supplyAsync(() -> run(app), worker);
+        }
+
+        private static String run(Context app) {
+            org.purepixel.arch.control.IArchBootService backend;
+            try { backend = ArchControl.connect(); }
+            catch (Exception failure) {
+                return failure.getMessage() == null ? app.getString(R.string.service_unavailable) :
+                        failure.getMessage();
+            }
+            String error = null;
+            try { CatalogClient.update(app, backend); }
+            catch (Exception failure) { error = "Clean images: " + failure.getMessage(); }
+            try { SupportClient.update(app, backend); }
+            catch (Exception failure) {
+                error = (error == null ? "" : error + "\n") + "Support updates: " + failure.getMessage();
+            }
+            return error;
+        }
+    }
+
     private void checkUpdates() {
-        if (busy || renderedRunning) return;
+        if (busy || renderedRunning || isFinishing() || worker.isShutdown()) return;
+        observeCheck(new UpdateCheck(getApplicationContext(), worker));
+    }
+
+    private void observeCheck(UpdateCheck check) {
+        pendingCheck = check;
         busy = true;
         checkingUpdates = true; updateCheckCompleted = false; updateCheckProblem = null;
         lockActions();
         if (updateStatus != null) updateStatus.setText(R.string.checking_updates);
         if (updateSpinner != null) updateSpinner.setVisibility(View.VISIBLE);
         if (updateCheckButton != null) updateCheckButton.setText(R.string.checking_updates);
-        worker.execute(() -> {
-            String error = null;
-            org.purepixel.arch.control.IArchBootService backend;
-            try { backend = ArchControl.connect(); }
-            catch (Exception failure) {
-                final String problem = failure.getMessage();
-                runOnUiThread(() -> {
-                    busy = false; checkingUpdates = false; updateCheckCompleted = true;
-                    updateCheckProblem = problem == null ? getString(R.string.service_unavailable) : problem;
-                    if (!isDestroyed()) refresh();
-                });
-                return;
+        WeakReference<MainActivity> owner = new WeakReference<>(this);
+        check.result.whenCompleteAsync((problem, failure) -> {
+            MainActivity activity = owner.get();
+            if (activity == null || activity.isDestroyed() || activity.isFinishing() ||
+                    activity.pendingCheck != check) return;
+            activity.busy = false;
+            activity.checkingUpdates = false;
+            activity.updateCheckCompleted = true;
+            activity.updateCheckProblem = failure == null ? problem :
+                    activity.getString(R.string.service_unavailable);
+            if (activity.resumed) {
+                activity.pendingCheck = null;
+                activity.refresh();
             }
-            try { CatalogClient.update(this, backend); }
-            catch (Exception failure) { error = "Clean images: " + failure.getMessage(); }
-            try { SupportClient.update(this, backend); }
-            catch (Exception failure) { error = (error == null ? "" : error + "\n") + "Support updates: " + failure.getMessage(); }
-            final String problem = error;
-            runOnUiThread(() -> {
-                busy = false; checkingUpdates = false; updateCheckCompleted = true;
-                updateCheckProblem = problem;
-                if (!isDestroyed()) refresh();
-            });
-        });
+        }, getApplicationContext().getMainExecutor());
     }
+
     private void message(String text) {
         if (!isDestroyed()) new AlertDialog.Builder(this).setMessage(text).setPositiveButton(android.R.string.ok, null).show();
     }
@@ -986,5 +1073,9 @@ public final class MainActivity extends Activity {
         catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return "Boot Arch"; }
     }
 
-    @Override public void onDestroy() { worker.shutdown(); super.onDestroy(); }
+    @Override public void onDestroy() {
+        handler.removeCallbacks(reflow);
+        worker.shutdown();
+        super.onDestroy();
+    }
 }

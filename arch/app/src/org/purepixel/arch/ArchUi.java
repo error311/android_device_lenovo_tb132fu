@@ -27,24 +27,26 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 /** Shared sizing, shapes and colors for the tablet and narrow split-screen views. */
 final class ArchUi {
     final Activity host;
-    final boolean night, narrow, columns, compact;
+    final boolean night, narrow, columns, compact, inlineUpdates;
     final int paper, surface, ink, muted, blue, onBlue, soft, line, track, bad, caution;
-    final int bodyWidth, edge, gutter;
+    final int bodyPixels, gutter;
     final float density;
 
-    ArchUi(Activity host) {
+    ArchUi(Activity host, int availablePixels) {
         this.host = host;
         Configuration config = host.getResources().getConfiguration();
         night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         density = host.getResources().getDisplayMetrics().density;
-        int width = Math.round(host.getWindowManager().getCurrentWindowMetrics().getBounds().width() / density);
-        edge = width < 580 ? 16 : width < 900 ? 24 : 36;
-        bodyWidth = Math.min(1144, width - edge * 2);
+        int width = Math.round(availablePixels / density);
+        int edge = width < 580 ? 16 : width < 900 ? 24 : 36;
+        bodyPixels = Math.max(1, Math.min(dp(1144), availablePixels - dp(edge * 2)));
+        int bodyWidth = Math.max(1, Math.round(bodyPixels / density));
         int readable = (int) (bodyWidth / Math.max(1f, config.fontScale));
         narrow = readable < 560;
         columns = readable >= 700 && (config.orientation == Configuration.ORIENTATION_LANDSCAPE ||
                 readable >= 950);
         compact = readable < 410;
+        inlineUpdates = columns && bodyWidth >= 1040 && config.fontScale <= 1.1f;
         gutter = narrow ? 12 : 16;
         paper = shade(0xfff3f6fa, 0xff0d141e);
         surface = shade(0xffffffff, 0xff182330);
@@ -122,15 +124,28 @@ final class ArchUi {
         frame.setBackground(new ArchArtwork(night, narrow, density));
         LinearLayout area = column();
         area.setGravity(Gravity.CENTER_VERTICAL);
-        int inset = dp(narrow ? 22 : columns ? 32 : 25);
-        area.setPaddingRelative(inset, dp(narrow ? 22 : 25), dp(narrow ? 22 : 8),
-                dp(narrow ? Math.min(144, Math.max(86, bodyWidth * 42 / 100)) : 26));
-        int max = narrow ? MATCH_PARENT : dp(Math.min(529, Math.round(bodyWidth * (columns ? .51f : .55f))));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(max, WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
         if (!narrow) area.setMinimumHeight(dp(columns ? 215 : 226));
-        frame.addView(area, lp);
+        frame.addView(area, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL));
+        sizeBanner(area, bodyPixels);
+        frame.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r > l && r - l != oldR - oldL) sizeBanner(area, r - l);
+        });
         add(parent, frame, parent.getChildCount() == 0 ? 0 : gutter);
         return area;
+    }
+
+    private void sizeBanner(LinearLayout area, int pixels) {
+        int width = Math.max(1, Math.round(pixels / density));
+        int inset = dp(narrow ? 22 : columns ? 32 : 25);
+        area.setPaddingRelative(inset, dp(narrow ? 22 : 25), dp(narrow ? 22 : 8),
+                dp(narrow ? Math.min(144, Math.max(86, width * 42 / 100)) : 26));
+        int textWidth = narrow ? MATCH_PARENT : dp(Math.min(529, Math.round(width * (columns ? .51f : .55f))));
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) area.getLayoutParams();
+        if (lp.width != textWidth) {
+            lp.width = textWidth;
+            area.setLayoutParams(lp);
+        }
     }
 
     TextView type(CharSequence text, int size, int color, int weight) {
