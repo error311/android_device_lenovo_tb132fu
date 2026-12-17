@@ -33,6 +33,10 @@ bluetooth.profile.pan.nap.enabled?=true
 bluetooth.profile.pan.panu.enabled?=true
 bluetooth.profile.pbap.server.enabled?=true
 
+# Background LE reconnects use 96 controller slots (60 ms) while awake.
+# Keep the 1,280 ms interval and the shorter display-idle window.
+bluetooth.core.le.connection_scan_window_slow=96
+
 # Restore Lenovo's system-side Precision Pen identity. PenService checks the
 # ro.lenovo values as its supported fallback when the retained vendor image
 # does not publish the equivalent LGSI properties.
