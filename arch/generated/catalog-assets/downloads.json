@@ -2,12 +2,12 @@
   "schema_version": 1,
   "project_files": "https://sourceforge.net/projects/purepixel17-tb132fu/files/",
   "release_folder": "arch",
-  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/0777cc58892b935db9a48f46b09cc71eebedd39cb0b7f174a76ca1980b0f5b2e/catalog-v1.json/download",
-  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/catalogs/0777cc58892b935db9a48f46b09cc71eebedd39cb0b7f174a76ca1980b0f5b2e/catalog-v1.json.sig/download",
-  "publication_status": "signed Arch preview",
+  "catalog_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/catalogs/91f30a2180ba9e1d651e516ba0ee3f34dbd4d24a6e4639f7d7cc3b1716b9a236/catalog-v1.json/download",
+  "catalog_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/catalogs/91f30a2180ba9e1d651e516ba0ee3f34dbd4d24a6e4639f7d7cc3b1716b9a236/catalog-v1.json.sig/download",
+  "publication_status": "signed Arch release",
   "image_profile": "clean-first-user-gnome",
   "personal_development_root_forbidden": true,
-  "kernel_Image_sha256": "0777cc58892b935db9a48f46b09cc71eebedd39cb0b7f174a76ca1980b0f5b2e",
-  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/0777cc58892b935db9a48f46b09cc71eebedd39cb0b7f174a76ca1980b0f5b2e/manifest-v1.json/download",
-  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/preview/support/0777cc58892b935db9a48f46b09cc71eebedd39cb0b7f174a76ca1980b0f5b2e/manifest-v1.json.sig/download"
+  "kernel_Image_sha256": "91f30a2180ba9e1d651e516ba0ee3f34dbd4d24a6e4639f7d7cc3b1716b9a236",
+  "support_manifest_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/support/91f30a2180ba9e1d651e516ba0ee3f34dbd4d24a6e4639f7d7cc3b1716b9a236/manifest-v1.json/download",
+  "support_manifest_signature_url": "https://sourceforge.net/projects/purepixel17-tb132fu/files/arch/releases/support/91f30a2180ba9e1d651e516ba0ee3f34dbd4d24a6e4639f7d7cc3b1716b9a236/manifest-v1.json.sig/download"
 }
