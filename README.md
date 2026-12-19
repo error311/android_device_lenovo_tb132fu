@@ -11,11 +11,15 @@ and adds faster preserving updates for eligible Arch installations. Android
 and Arch share the K8 kernel. The original Lenovo vendor image retains its
 December 5, 2024 security patch level.
 
+The revision 2 sources pair the December 19 kernel with
+release-20261219.1 and support-20261219.1. Use the matching
+platform patches for the revised System updates app.
+
 ## Build inputs
 
-Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform/tree/purepixel17-r14-k8).
+Start with the [pinned Android 17.2 platform integration](https://github.com/error311/purepixel17-tb132fu-platform/tree/purepixel17-r14-k8-rev2).
 Place this tree in `device/lenovo/tb132fu` and build the matching
-[Linux 6.12.119 K8 source](https://github.com/error311/tb132fu-kernel/tree/purepixel17-r14-k8) with the matching radio modules.
+[Linux 6.12.119 K8 source](https://github.com/error311/tb132fu-kernel/tree/purepixel17-r14-k8-rev2) with the matching radio modules.
 The Android source tree expects the matching module files under
 `prebuilt-kernel-6.12-v177/`. The loader also depends on the corresponding
 Lenovo firmware and calibration on the tablet.
@@ -36,7 +40,7 @@ on a compatible managed installation. Keep the card in place. When Android
 returns, tap **Finish update** or **Finish verification** in Boot Arch or its
 notification. See [the Boot Arch notes](arch/README.md) for details.
 
-[Matching Arch integration source](https://github.com/error311/tb132fu-arch/tree/purepixel17-r14-k8)
+[Matching Arch integration source](https://github.com/error311/tb132fu-arch/tree/purepixel17-r14-k8-rev2)
 
 [Pure Pixel 17 R7 source branch](https://github.com/error311/android_device_lenovo_tb132fu/tree/purepixel17-tb132fu-r7)
 
