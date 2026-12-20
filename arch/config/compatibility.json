@@ -2,11 +2,11 @@
   "schema_version": 1,
   "scope": "QPR2_NATIVE_SUPPORT_HOST_ONLY",
   "model": "TB132FU",
-  "Image_sha256": "3689a20640ee5cc35c68b5d9c956192349a4ce189d02fdb6575969598febc7bc",
-  "ELF_build_id": "12f433ff4417552a347eca426f91133181ba61a6",
+  "Image_sha256": "311548dccadbbbb625e883ea313ac1edbe1366b02ef40a67b11e5f908e602026",
+  "ELF_build_id": "92a003e8c5066c07e83efeb5c1094c29263edb24",
   "root_uuid": "55096d50-3186-4710-93e2-cbf86146526f",
   "root_relative_path": "arch/tb132fu/a01/rootfs.ext4",
   "request_relative_path": "arch/tb132fu/boot",
-  "generation": "a105",
+  "generation": "a106",
   "physical_SD_host": "11240000.mmc"
 }
