@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
   "model": "TB132FU",
-  "kernel_image_sha256": "311548dccadbbbb625e883ea313ac1edbe1366b02ef40a67b11e5f908e602026",
+  "kernel_image_sha256": "1912b2addc078641668dea58dffaad80fd505e13c065847c88a34e07a1f25b2e",
   "root_uuid": "55096d50-3186-4710-93e2-cbf86146526f",
-  "latest": "release-20261220.1",
+  "latest": "release-20261221.1",
   "images": [
     {
-      "build_id": "release-20261220.1",
-      "filename": "ArchLinuxARM-TB132FU-release-20261220.1.ext4.zst",
-      "compressed_bytes": 1316990353,
-      "compressed_sha256": "2967557d3b796b93d0c472dfbe2033ce0cf0bc7cefb5dc7e33aea8711d282183",
+      "build_id": "release-20261221.1",
+      "filename": "ArchLinuxARM-TB132FU-release-20261221.1.ext4.zst",
+      "compressed_bytes": 1317014271,
+      "compressed_sha256": "20a3b6cc147418ce3aebc1f4a779b2f0bd115505c1d698eb3d0990b9c256d4b0",
       "image_bytes": 17179869184,
-      "image_sha256": "9614b2c7f8d982c65e2164f1cda3a2236da6c933d4850e971690b53ac2b75296",
+      "image_sha256": "56cf457151c7362dcedee93256699587a7e35c4c34f3f3bd4e10d29b419180f9",
       "image_profile": "clean-first-user-gnome",
       "minimum_app_version": 5
     }
